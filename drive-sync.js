@@ -23,8 +23,12 @@
   if(!connected())throw fail('Google Drive未接続です。Drive設定から接続してください',401);
   for(let attempt=0;;attempt++){
    if(options.signal?.aborted)throw new DOMException('中止','AbortError');
-   if(window.SumiOffline?.localOnly||!connected())throw fail('通信を停止しました',503);const r=await rawFetch(url,{...options,headers:{Authorization:'Bearer '+token,...options.headers},cache:'no-store'});
-   if(r.ok||allow.includes(r.status))return r;
+   if(window.SumiOffline?.localOnly||!connected())throw fail('通信を停止しました',503);let r;try{r=await rawFetch(url,{...options,headers:{Authorization:'Bearer '+token,...options.headers},cache:'no-store'});
+   }catch(e){
+    if(e.name==='AbortError'||options.signal?.aborted||!navigator.onLine||attempt>=2||(options.method||'GET')!=='GET')throw e;
+    await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));continue;
+   }
+   if(r.ok||allow.includes(r.status)){if(error){error='';notify();}return r;}
    if(r.status===401){needsConnection();throw fail(error,401);}
    const detail=await r.json().catch(()=>({})),reason=detail.error?.errors?.[0]?.reason;
    const retry=r.status===429||r.status>=500||(r.status===403&&/rateLimit/i.test(reason||''));
@@ -203,8 +207,8 @@
   if(url.origin!==location.origin||!url.pathname.includes('/api/'))return rawFetch(input,options);
   try{return await route(url,options);}catch(e){if(e.name==='AbortError')throw e;error=e.message;notify();return Response.json({error:e.message},{status:e.status||500});}
  };
- window.TTDrive={connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,
-  state:()=>({connected:connected(),account,clientId:S.getItem('drive_client')||'',error,settingsReceived:S.getItem('drive_settings_received')==='1',conflicts:[...noteGroups()].filter(([id,rows])=>C.heads(rows,'note',id).length>1).map(([id])=>id)}),
+ window.TTDrive={invalidate(){lastRefresh=0;},connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,
+  state:()=>({connected:connected(),assetCount:new Set([...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==="asset").map(r=>r.appProperties.key)).size,account,clientId:S.getItem('drive_client')||'',error,settingsReceived:S.getItem('drive_settings_received')==='1',conflicts:[...noteGroups()].filter(([id,rows])=>C.heads(rows,'note',id).length>1).map(([id])=>id)}),
   async conflicts(){await refresh(true);const items=[];for(const id of this.state().conflicts){const h=C.heads([...meta.values()],'note',id);items.push({id,versions:await Promise.all(h.map(async row=>({id:row.id,date:row.createdTime,note:(await load(row)).value})))});}return items;},
   async keepBoth(id){await engine.keepBoth(id);await refresh(true);window.dispatchEvent(new Event('suminote-network'));},
   queueSettings(){for(const key of sharedKeys)if(S.getItem(key)!==null)queueSetting(key,S.getItem(key));},

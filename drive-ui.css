@@ -12,3 +12,30 @@
 #tt-voice-dock.vmini iframe{position:absolute;left:-120vw;height:80vh;width:90vw}
 #tt-voice-dock.vmini :is([data-save],[data-close],[data-master],span,[role=status]){display:none}
 @media(max-width:560px){#tt-voice-dock strong{font-size:11px}#tt-voice-dock button{font-size:11px;padding:6px}#tt-voice-dock .vtools{gap:4px}}
+
+/* RC3 */
+.tt-drive-open.tt-drive-connected{color:#11694f!important;background:#e4f5ed!important;border-color:#7ebda5!important}
+.start-sidebar{display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:auto}
+.start-sidebar>.tt-drive-open{align-self:flex-start;margin:7px 0}
+.tt-sync-summary{margin-top:auto;position:sticky;bottom:0;background:white;padding:12px 0 4px;font-size:12px;line-height:1.6;color:#38556e;overflow-wrap:anywhere}
+.tt-sync-summary button{margin-top:6px;width:100%;min-height:35px}
+.start-header .start-tools{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
+.start-tools .start-filter-row,.start-tools .start-action-row{display:contents}
+.start-tools .start-pair-menu{margin-inline-start:auto;flex:none}
+.start-tools .start-folder-picker{flex:1 1 145px}
+.start-tools .start-action-row>button{flex:none}
+.input-mode-switch #content-object-tools{border:0;padding:0;align-self:center}
+.input-mode-switch #content-object-control{border-radius:6px}
+.input-mode-switch #content-object-control button{min-width:0;padding-inline:5px}
+@media(max-width:760px){
+ .start-screen .start-sidebar{height:auto;overflow:visible}
+ .tt-sync-summary{position:static;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;padding:6px 0 0}
+ .tt-sync-summary button{width:auto;flex:none;margin:0}
+ .start-header .start-tools{gap:4px;flex-wrap:wrap}
+ .start-header .start-tools .start-folder-picker{order:5;flex-basis:100%;max-width:100%}
+ .start-header .start-tools .start-action-row>button,.start-header .start-tools .start-filter-row>button,.start-header .start-tools summary{font-size:clamp(11px,3.3vw,13px);padding-inline:clamp(3px,1.25vw,8px);min-height:36px;min-width:0}
+}
+@media(max-width:430px){
+ #input-dock .input-mode-switch #content-object-control button{padding-inline:2px}
+ .start-header .start-tools{gap:3px}
+}

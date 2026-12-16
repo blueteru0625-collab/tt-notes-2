@@ -4,7 +4,7 @@ window.TTWideToolbar=(()=>{
  function install(h){
   if(installed)return;installed=true;hooks=h;try{wanted=window.TTStorage.getItem('tt_notes_wide_toolbar')==='true';}catch{}
   row=document.createElement('div');row.id='wide-toolbar-row';row.setAttribute('role','group');row.setAttribute('aria-label','横画面のツールバー');row.hidden=true;$('input-dock').append(row);
-  for(const [selector,label] of [['.input-mode-switch','入力'],['#input-mode-finish','入力完了'],['#content-object-tools','選択'],['.pen-controls-row','入力モードの道具'],['#phone-objects','オブジェクト'],['.history-actions','戻る・進む']]){
+  for(const [selector,label] of [['.input-mode-switch','入力'],['#input-mode-finish','入力完了'],['.pen-controls-row','入力モードの道具'],['#phone-objects','オブジェクト'],['.history-actions','戻る・進む']]){
    const node=document.querySelector(selector);if(!node)continue;const mark=document.createElement('span');mark.hidden=true;node.before(mark);
    const group=document.createElement('div');group.className='wide-toolbar-group';group.setAttribute('aria-label',label);row.append(group);groups.push({node,mark,group});
    if(selector==='.pen-controls-row'){modeTools=group;group.id='wide-mode-tools';}

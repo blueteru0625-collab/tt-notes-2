@@ -41,6 +41,7 @@
   let listMode=window.TTStorage.getItem('suminote_list_mode')||'time',selectedFolder='';
 
   function toast(msg){ const node=$('toast');node.textContent=msg;node.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('show'),3000); }
+  let syncConnecting=false;
   function setSaved(dirty){if(dirty)syncConfirmed=false;updateSyncButton();$('saved-state').textContent=dirty?'端末に保存中…':'端末保存済';$('saved-state').classList.toggle('dirty',!!dirty);}
   function setSyncStatus(message,kind='ok'){syncConfirmed=kind==='ok'&&message.startsWith('同期済み');updateSyncButton();$('sync-label').textContent=message;$('sync-dot').className='status-dot '+(kind==='ok'?'':kind);}
   function deviceName(){const custom=window.TTStorage.getItem('tt_notes_device_name');if(custom)return custom;const ua=navigator.userAgent||'';return /iPad/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(ua)?'iPhone':/Android/.test(ua)?'Android':/Windows/.test(ua)?'Windows':/Macintosh/.test(ua)?'Mac':'この端末';}
@@ -824,7 +825,11 @@
     if(scanningCloudRecent)cloudRecentScan=mostRecentCloudEdit(cloudRecentScan,note.id,note.updatedAt);
   }
   const startIsOpen=()=>typeof startScreen!=='undefined'&&startScreen?.active();
-  const syncConflicts=new Map();let syncErrorStreak=0;
+  const syncConflicts=new Map();let syncErrorStreak=0,sendPeak=0,receivePeak=0;
+  function batchProgress(title,total,left){
+    const done=Math.max(0,total-left);
+    return title+' '+done+'/'+total+'件 ('+Math.floor(done*100/Math.max(1,total))+'%)';
+  }
   const syncBases=new Map();let syncBaseBytes=0;const syncBaseSizes=new Map();
   function rememberSyncBase(n){if(!n)return;const text=JSON.stringify(n);syncBaseBytes-=syncBaseSizes.get(n.id)||0;syncBases.delete(n.id);syncBaseSizes.delete(n.id);if(text.length>1000000)return;syncBases.set(n.id,JSON.parse(text));syncBaseSizes.set(n.id,text.length);syncBaseBytes+=text.length;while(syncBaseBytes>4000000||syncBases.size>10){const id=syncBases.keys().next().value;syncBaseBytes-=syncBaseSizes.get(id)||0;syncBaseSizes.delete(id);syncBases.delete(id);}}
   function mergeIndependentNotes(base,local,remote){
@@ -964,14 +969,14 @@
   }
   function syncCounts(){const live=[...notes.values()].filter(n=>!n.deleted&&n.kind!=='folder'),count=live.length,localOnly=live.filter(n=>pristineStarter(n)&&!versions[n.id]).length,pending=new Set([...pendingSyncIds,...dirtyNotes,...(typeof viewState!=='undefined'?viewState?.pendingIds()||[]:[])]).size;return {count,pending,localOnly,text:'端末 '+count+'件'+(localOnly?'（初期メモ'+localOnly+'件は端末のみ）':'')+' ／ クラウド '+(cloudNoteCount===null?'確認中':cloudNoteCount+'件')+' ／ 送信待ち '+pending+'件'};}
   async function syncCloud(){
-    if(syncNeedsUpdate)return; if(!window.TTDrive?.connected()){setSyncStatus('端末保存 · Google Drive未接続','pending');return;}
+    if(syncNeedsUpdate||syncConnecting)return; if(!window.TTDrive?.connected()){setSyncStatus('端末保存 · Google Drive未接続','pending');return;}
     const inkIdleDelay=manualSync?1800:8000;
     const penBusy=()=>drawing||now()-lastInkAt<inkIdleDelay;
     const editingObjects=()=>typeof contentClipboard!=='undefined'&&(contentClipboard?.busy()||contentClipboard?.active())||
       document.querySelector?.('.table-dialog[open],.shape-format-dialog[open]')||typeof batchBusy!=='undefined'&&batchBusy;
     if(syncBusy){requestSync(1000);return;}if(editingObjects()||pinchControl?.active()||panStart||pdfBusy||penBusy()){requestSync(2000);return;}if(window.SumiOffline?.localOnly){setSyncStatus('端末のみ・通信停止中','pending');return;}
     if(!navigator.onLine){setSyncStatus('端末に保存・接続待ち','pending');return;}
-    viewState?.flush();syncBusy=true;syncAbort=new AbortController();let timedOut=false,retryDelay=50;let syncTimeout;const arm=(ms=30000)=>{clearTimeout(syncTimeout);syncTimeout=setTimeout(()=>{timedOut=true;syncAbort?.abort();},ms);};const paused=()=>syncAbort?.signal.aborted||pinchControl?.active()||(window.TTRowEdit?.active()||window.TTTextSelection?.active())||panStart||penBusy()||editingObjects();let listChanged=false;setSyncStatus('同期中…','pending');let retry=false;
+    viewState?.flush();syncBusy=true;updateSyncButton();syncAbort=new AbortController();let timedOut=false,retryDelay=50;let syncTimeout;const arm=(ms=30000)=>{clearTimeout(syncTimeout);syncTimeout=setTimeout(()=>{timedOut=true;syncAbort?.abort();},ms);};const paused=()=>syncAbort?.signal.aborted||pinchControl?.active()||(window.TTRowEdit?.active()||window.TTTextSelection?.active())||panStart||penBusy()||editingObjects();let listChanged=false;setSyncStatus('同期中…','pending');let retry=false;
     try{
       await flushChanges();
       if(!cleanupComplete){arm();const response=await fetch('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},signal:syncAbort.signal,body:JSON.stringify({action:'cleanup-welcome-conflicts',syncVersion:4})});if(response.status===401)throw Error('同期には再ログインが必要です');if(response.status===426){syncNeedsUpdate=true;throw Error('この端末のアプリを更新して同期してください');}if(!response.ok)throw Error('競合メモの整理を再試行します（HTTP '+response.status+'）');const result=await response.json();cleanupComplete=result.changed===0;}
@@ -1008,7 +1013,7 @@
         }
         storeSyncProgress();
       }
-      setSyncStatus('メモを受信中 · 残り '+pullQueue.length+'件（この区間） · '+syncCounts().text,'pending');
+      receivePeak=Math.max(receivePeak,pullQueue.length);if(pullQueue.length)setSyncStatus(batchProgress('受信',receivePeak,pullQueue.length)+' · '+syncCounts().text,'pending');
       const receiving=pullQueue.slice(0,5);let batch={items:[]};
       if(receiving.length){arm();const fetched=await fetch('/api/notes?ids='+encodeURIComponent(receiving.join(',')),{cache:'no-store',signal:syncAbort.signal});
         if(fetched.status===401)throw Error('同期には再ログインが必要です。端末のメモは保存されています');if(!fetched.ok)throw Error('受信できませんでした（HTTP '+fetched.status+'）');
@@ -1031,15 +1036,16 @@
         if(syncConflicts.has(row.id)){syncConflicts.set(row.id,{remote:n,revision:row.revision});}
         if(versions[row.id]!==row.revision)cycleResolved=false;
       }
-      pullQueue.splice(0,receiving.length);if(!pullCursor&&!pullQueue.length&&cycleStamp&&cycleResolved&&batch.items.every(row=>versions[row.id]===row.revision)){indexStamp=cycleStamp;window.TTStorage.setItem('tt_index_stamp_v170',indexStamp);}retry||=!!pullCursor||pullQueue.length>0||!cleanupComplete;await removeRequestedWelcomeCopies();
+      pullQueue.splice(0,receiving.length);if(!pullQueue.length)receivePeak=0;if(!pullCursor&&!pullQueue.length&&cycleStamp&&cycleResolved&&batch.items.every(row=>versions[row.id]===row.revision)){indexStamp=cycleStamp;window.TTStorage.setItem('tt_index_stamp_v170',indexStamp);}retry||=!!pullCursor||pullQueue.length>0||!cleanupComplete;await removeRequestedWelcomeCopies();
       if(scanningCloudRecent&&!pullCursor&&!pullQueue.length){scanningCloudRecent=false;setCloudRecent(cloudRecentScan);}
       const pending=[...pendingSyncIds].filter(id=>!syncConflicts.has(id)&&(!syncFailures.has(id)||syncFailures.get(id).until<=now())).sort((a,b)=>(b===activeId?1:0)-(a===activeId?1:0)).slice(0,20),started=now();
+      sendPeak=Math.max(sendPeak,pendingSyncIds.size);
       for(const id of pending){await yieldSync();if(paused()){retry=true;break;}if(now()-started>8000){retry=true;break;}if(dirtyNotes.has(id)){retry=true;retryDelay=2000;continue;}const live=notes.get(id);if(!live)continue;const item={note:deepCopy(live),revision:versions[id]||0,syncVersion:4};setSyncStatus('同期中 · '+syncCounts().text,'pending');
         try{
           arm(180000);
           if(!item.note.deleted)await M?.sync(item.note,syncAbort.signal,(name,done,total)=>{
             arm(60000);
-            setSyncStatus('添付を送信中 · '+name+' · '+Math.round(done/Math.max(1,total)*100)+'%','pending');
+            setSyncStatus(batchProgress('送信',sendPeak,pendingSyncIds.size)+' · 添付 '+Math.round(done/Math.max(1,total)*100)+'%','pending');
           });
           if(paused()){retry=true;break;}
           const payload=JSON.stringify(item.note);
@@ -1047,7 +1053,7 @@
           if(paused()){retry=true;break;}
           /* Immutable Drive commit IDs are acknowledged by content, never predicted. */
           arm();
-          setSyncStatus('メモを送信中 · '+safeTitle(item.note),'pending');
+          setSyncStatus(batchProgress('送信',sendPeak,pendingSyncIds.size)+' · 残り '+pendingSyncIds.size+'件','pending');
           const res=await fetch('/api/notes',{
             signal:syncAbort.signal,
             method:'POST',
@@ -1109,8 +1115,8 @@
       if(paused()){retry=true;retryDelay=2000;return;}
       const n=current();
       if((!n||n.deleted)&&!startIsOpen()){const next=[...notes.values()].find(x=>!x.deleted&&x.kind!=='folder');if(next)await selectNote(next.id);else await createNew();}
-      syncErrorStreak=0;const counts=syncCounts();retry=retry||[...pendingSyncIds].some(id=>!syncConflicts.has(id));setSyncStatus((retry?'同期中：メモ受信残り '+pullQueue.length+'件（この区間） · ':(syncConflicts.size?'同期の確認 '+syncConflicts.size+'件 · ':'同期済み · '))+counts.text,retry?'pending':'ok');const failure=[...syncFailures.values()][0];if(failure)setSyncStatus('送信を再試行待ち：'+failure.message+' · '+counts.text,'pending');cloudFeedback(counts.text+(failure?' ／ '+failure.message:syncConflicts.size?'。競合を確認して採用する内容を選んでください。':retry?'。少しずつ同期を続けています。':'。同期が完了しました。'),!!failure);
-    }catch(e){if(paused()&&!timedOut){retry=true;retryDelay=2000;setSyncStatus('筆記を優先・同期は入力後に再開','pending');return;}syncErrorStreak++;retry=!syncNeedsUpdate&&syncErrorStreak<=5;retryDelay=Math.min(60000,5000*2**Math.min(syncErrorStreak-1,4));if(timedOut)e=new Error('通信が時間切れになりました。'+(retry?Math.round(retryDelay/1000)+'秒後に再試行します':'データ同期から再試行できます'));setSyncStatus('同期エラー · '+e.message+' · '+syncCounts().text,'pending');cloudFeedback(e.message+' ／ '+syncCounts().text,true);}
+      syncErrorStreak=0;if(!pendingSyncIds.size)sendPeak=0;const counts=syncCounts();retry=retry||[...pendingSyncIds].some(id=>!syncConflicts.has(id));setSyncStatus((retry?'同期中：メモ受信残り '+pullQueue.length+'件（この区間） · ':(syncConflicts.size?'同期の確認 '+syncConflicts.size+'件 · ':'同期済み · '))+counts.text,retry?'pending':'ok');const failure=[...syncFailures.values()][0];if(failure)setSyncStatus('送信を再試行待ち：'+failure.message+' · '+counts.text,'pending');cloudFeedback(counts.text+(failure?' ／ '+failure.message:syncConflicts.size?'。競合を確認して採用する内容を選んでください。':retry?'。少しずつ同期を続けています。':'。同期が完了しました。'),!!failure);
+    }catch(e){if(paused()&&!timedOut){retry=true;retryDelay=2000;setSyncStatus('筆記を優先・同期は入力後に再開','pending');return;}syncErrorStreak++;retry=!syncNeedsUpdate&&window.TTDrive.connected()&&navigator.onLine&&syncErrorStreak<=5;retryDelay=Math.min(60000,5000*2**Math.min(syncErrorStreak-1,4));if(timedOut)e=new Error('通信が時間切れになりました。'+(retry?Math.round(retryDelay/1000)+'秒後に再試行します':'データ同期から再試行できます'));setSyncStatus('同期エラー · '+e.message+(retry&&!timedOut?' · '+Math.round(retryDelay/1000)+'秒後に再試行':'')+' · '+syncCounts().text,'pending');cloudFeedback(e.message+' ／ '+syncCounts().text,true);}
     finally{
       const refreshStart=startIsOpen()&&!paused();
       if(listChanged){
@@ -1127,7 +1133,7 @@
       if(refreshStart)requestAnimationFrame(()=>startScreen.refresh());
     }
   }
-  function updateSyncButton(){const b=$('quick-sync');if(!b)return;b.disabled=syncBusy||(!syncNeedsUpdate&&syncConfirmed&&!dirtyNotes.size&&!pendingSyncIds.size&&!(typeof viewState!=='undefined'&&viewState?.pending())&&!syncConflicts.size);b.textContent=syncBusy?'同期中…':syncNeedsUpdate?'更新して同期':syncConflicts.size?'同期の確認 '+syncConflicts.size+'件':'データ同期';b.title=b.disabled&&!syncBusy?'クラウドとの同期は完了しています':'クラウドとデータを同期';}
+  function updateSyncButton(){const b=$('quick-sync');if(!b)return;b.disabled=syncBusy||syncConnecting;b.textContent=syncBusy?'同期中…':syncNeedsUpdate?'更新して同期':syncConflicts.size?'同期の確認 '+syncConflicts.size+'件':'データ同期';b.title=b.disabled&&!syncBusy?'クラウドとの同期は完了しています':'クラウドとデータを同期';}
   let syncUpdating=false;
   async function reloadApplication(){
     if(syncUpdating)return;
@@ -1153,7 +1159,20 @@
   async function syncFromButton(checkConflicts=false){
     if(syncNeedsUpdate){await reloadApplication();return;}
     if(checkConflicts&&syncConflicts.size){showSyncConflicts();return;}
-    manualSync=true;syncFailures.clear();void meetingMenus?.refresh();syncCloud();
+    if(syncConnecting||syncBusy)return;
+    if(window.SumiOffline?.localOnly||!navigator.onLine){setSyncStatus('端末保存 · 通信を確認してください','pending');return;}
+    const drive=window.TTDrive;
+    if(!drive.connected()){
+      const id=drive.state().clientId;
+      if(!id){document.querySelector('.tt-drive-open')?.click();return;}
+      syncConnecting=true;setSyncStatus('Googleに再接続中…','pending');
+      try{await drive.connect(id);}
+      catch(e){setSyncStatus(e.message,'pending');toast(e.message);return;}
+      finally{syncConnecting=false;updateSyncButton();}
+    }
+    clearTimeout(syncTimer);requestSync.due=0;
+    drive.invalidate();syncErrorStreak=0;manualSync=true;syncFailures.clear();
+    setSyncStatus('同期を開始します','pending');void meetingMenus?.refresh();await syncCloud();
   }
   function updateSyncConflicts(){
     const b=$('sync-conflicts');
@@ -2214,7 +2233,7 @@
     const shapeHelp=make('p','feedback','ペン・マウス・指でドラッグして図形を描きます。色・太さはペンと共通です。「元に戻す」や消しゴムも使えます。');shapeHelp.id='shape-help';shapeHelp.hidden=true;document.querySelector('.ink-toolbar').after(shapeHelp);
     const help=make('p','feedback','「入力確定」で保存します。空いている場所をクリック／タップしても、続けて文字を入力できます。入力済みの文字はクリックで再編集。位置変更は「↕ 移動」、指でスライドするとスクロールします。');help.id='sheet-text-help';help.hidden=true;document.querySelector('.ink-toolbar').after(help);
     const results=menu('同期・認識','recognition-menu');
-    const sync=make('button','secondary-small','データ同期');sync.id='quick-sync';sync.onclick=()=>syncFromButton(true);results.panel.append(sync);
+    const sync=make('button','secondary-small','データ同期');sync.id='quick-sync';sync.onclick=()=>syncFromButton(true);window.addEventListener('tt-manual-sync',()=>syncFromButton(true));results.panel.append(sync);
     for(const [id,label] of [['recognize-page','手書き文字認識'],['tab-audio','音声文字起こし'],['tab-handwriting','手書きの認識結果']]){const el=$(id);el.className='secondary-small';el.textContent=label;el.removeAttribute('role');el.removeAttribute('aria-selected');el.setAttribute('aria-label',label);results.panel.append(el);}
     document.querySelector('.heading-bottom').append(results.el);
     const back=make('button','secondary-small','← メモに戻る');back.id='back-to-note';back.hidden=true;back.onclick=()=>restoreInputMode();document.querySelector('.heading-bottom').append(back);
@@ -2883,7 +2902,7 @@
     objectTools.append(objectControl,contentClipboard.doneButton);
     const toolGroups=document.createElement('div');toolGroups.className='input-tool-groups';
     const finishGroup=document.createElement('div');finishGroup.id='input-mode-finish';finishGroup.hidden=true;finishGroup.append(finish);
-    toolGroups.append(modes,finishGroup,objectTools);
+    modes.append(objectTools);toolGroups.append(modes,finishGroup);
     primaryActions.append(toolGroups,finishActions);
     const lines=document.createElement('details');lines.className='workspace-menu line-edit-menu';const summary=document.createElement('summary');summary.textContent='行編集▾';lines.append(summary);const panel=document.createElement('div');panel.className='workspace-menu-panel';lines.append(panel);for(const [key,label] of [['insert','行挿入'],['delete','行削除'],['cut','行切り取り'],['copy','行コピー'],['paste','行貼り付け']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{lines.open=false;if(!performLineAction(key))toast('文字入力で対象の行を選んでください');};panel.append(b);}const chooseRows=document.createElement('button');chooseRows.type='button';chooseRows.textContent='行を選択して編集…';chooseRows.onclick=()=>{lines.open=false;openRowSelection();};panel.prepend(chooseRows);const unbreak=document.createElement('button');unbreak.type='button';unbreak.textContent='改ページ解除（このページの前）';unbreak.onclick=()=>{lines.open=false;removeBodyPageBreak();};const normal=document.createElement('button');normal.id='line-normal-page';normal.textContent='通常ページに戻す';normal.onclick=()=>{lines.open=false;taskLists?.normalPage();};normal.hidden=true;panel.append(unbreak,normal);lines.addEventListener('pointerdown',()=>window.TTBody.remember(),true);const menus=document.createElement('div');menus.id='body-format-menus';menus.hidden=true;menus.append(document.querySelector('.bullet-menu'),lines);$('input-dock').append(menus);
     const text=$('tool-text'),wrapper=document.createElement('details');wrapper.className='workspace-menu textbox-menu';const head=document.createElement('summary');head.title='テキストボックスを描画';head.setAttribute('aria-label',head.title);head.className='tool-btn';head.innerHTML='<span class="tool-label object-tool-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><path d="M7 17L12 7L17 17M9 13H15"/></svg><span>ﾃｷｽﾄ</span></span><span class="tool-dropdown" aria-hidden="true">▼</span>';const options=document.createElement('div');options.className='workspace-menu-panel';wrapper.append(head,options);text.before(wrapper);text.hidden=true;for(const [mode,label] of [['horizontal-tb','横書きテキストボックスの描画'],['vertical-rl','縦書きテキストボックスの描画'],['callout','吹き出しの描画']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{wrapper.open=false;setTab('ink');setTool('text');textBoxMode=mode;textBoxDraw=true;toast('用紙をドラッグして'+(mode==='callout'?'吹き出し':'テキストボックス')+'を描画してください');};options.append(b);}
