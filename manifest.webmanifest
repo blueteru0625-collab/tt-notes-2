@@ -1,0 +1,40 @@
+{
+  "id": "./",
+  "name": "TT_Notes_2",
+  "short_name": "TT_Notes_2",
+  "description": "手書き・メモ・録音とGoogle Drive同期",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f9fa",
+  "theme_color": "#124dbb",
+  "lang": "ja",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "新規メモ",
+      "short_name": "新規メモ",
+      "url": "./?launch=new-note"
+    },
+    {
+      "name": "今日のToDo",
+      "short_name": "今日のToDo",
+      "url": "./?launch=today-todo"
+    }
+  ]
+}

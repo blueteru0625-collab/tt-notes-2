@@ -1,0 +1,38 @@
+(()=>{
+ const D=window.TTDrive,M=window.TTMigration,S=window.TTStorage;
+ const button=document.createElement('button');button.type='button';button.className='outline-btn tt-drive-open';button.textContent='Drive設定';button.title='Google Drive接続・移行・バックアップ';
+ const host=document.querySelector('.top-actions')||document.body;host.prepend(button);function installStart(){const start=document.querySelector('.start-settings');if(!start)return false;const open=button.cloneNode(true);open.onclick=()=>button.click();start.parentElement.after(open);return true;}
+ if(!installStart()){const observer=new MutationObserver(()=>{if(installStart())observer.disconnect()});observer.observe(document.body,{childList:true,subtree:true})}
+ const dialog=document.createElement('dialog');dialog.className='tt-drive-dialog';
+ dialog.innerHTML=`<header><h2>TT_Notes_2 · 保存と同期</h2><button type="button" data-close aria-label="閉じる">×</button></header>
+ <p class="tt-drive-intro">編集内容はこの端末に保存されます。Google Driveへ接続すると、同じGoogleアカウントの端末間で共有できます。</p>
+ <section><h3>Google Drive</h3><label>OAuthクライアントID<input data-client type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com"></label>
+ <div class="tt-drive-actions"><button type="button" data-connect>Googleで接続</button><button type="button" data-disconnect>切断</button><button type="button" data-refresh>同期を確認</button></div>
+ <p data-state role="status"></p><p>接続期限が切れたら再接続してください。メモ・録音・画像はDriveのアプリ専用領域へ保存されます。Google Driveの通常の一覧には表示されません。</p>
+ <p data-settings hidden>共有設定を受信しました。入力を完了して再読み込みすると反映されます。</p></section>
+ <section><h3>旧TT_Notesからの移行</h3><p>旧TT_Notesで移行用バックアップを書き出し、すべての分割ZIPを一度に選択してください。初回の空の状態で取り込めます。</p>
+ <p><a href="./導入手順.md" target="_blank" rel="noopener">導入・移行手順</a> · <a href="./export-legacy.js" download>旧アプリ用の書き出しコード</a></p>
+ <button type="button" data-import>バックアップZIPを取り込む</button><input data-file type="file" accept=".zip" multiple hidden>
+ <p data-import-state role="status"></p></section>
+ <section><h3>全データのバックアップ</h3><p>メモ・フォルダ・図・録音・設定を分割ZIPで書き出します。APIキーとログイン情報は含みません。</p>
+ <button type="button" data-export>完全バックアップを書き出す</button><p data-export-state role="status"></p><div data-downloads></div></section>
+ <section><h3>同時編集の確認</h3><p>異なる内容が同時に届いた場合、両方を保持します。「両方残す」で保存版を別メモに分けられます。</p><button type="button" data-conflicts>競合を確認</button><div data-conflict-list></div></section>
+ <footer>コード版：TT_Notes_2 RC2 · 元のTT_Notesは変更されません。</footer>`;
+ document.body.append(dialog);const q=s=>dialog.querySelector(s),state=q('[data-state]');q('[data-client]').value=D.state().clientId;
+ button.onclick=()=>{paint();dialog.showModal();};q('[data-close]').onclick=()=>dialog.close();
+ function paint(){const s=D.state();button.textContent=s.conflicts.length?'Drive · 確認 '+s.conflicts.length:s.connected?'Drive接続中':'Drive設定';button.classList.toggle('tt-drive-connected',s.connected);state.textContent=s.error||(s.connected?'Google Driveに接続中です。':'未接続 · 端末への保存は利用できます。');q('[data-settings]').hidden=!s.settingsReceived;}
+ async function action(button,run){button.disabled=true;try{await run();}catch(e){state.textContent=e.message;}finally{button.disabled=false;}}
+ q('[data-connect]').onclick=e=>action(e.target,async()=>{state.textContent='Google認証中…';const account=await D.connect(q('[data-client]').value.trim());state.textContent='接続しました：'+account;});
+ q('[data-disconnect]').onclick=()=>D.disconnect();
+ q('[data-refresh]').onclick=e=>action(e.target,async()=>{await D.refresh(true);window.dispatchEvent(new Event('suminote-network'));paint();});
+ q('[data-import]').onclick=()=>q('[data-file]').click();
+ q('[data-file]').onchange=async e=>{const b=q('[data-import]'),p=q('[data-import-state]');b.disabled=true;try{await window.TTNotesExport?.flush();const result=await M.importAll([...e.target.files],t=>p.textContent=t);p.textContent='取り込み完了：メモ '+result.notes+'件／添付 '+result.assets+'件。';const reload=document.createElement('button');reload.textContent='再読み込みして開く';reload.onclick=()=>location.reload();p.after(reload);}catch(error){p.textContent=error.message;}finally{b.disabled=false;e.target.value='';}};
+ q('[data-export]').onclick=async e=>{e.target.disabled=true;const p=q('[data-export-state]'),downloads=q('[data-downloads]');try{await M.exportAll({onProgress:t=>p.textContent=t,onPart:(blob,name)=>M.download(blob,name,downloads)});}catch(error){p.textContent=error.message;}finally{e.target.disabled=false;}};
+ q('[data-conflicts]').onclick=e=>action(e.target,async()=>{
+  const list=q('[data-conflict-list]');list.textContent='確認中…';const items=await D.conflicts();list.textContent=items.length?'':'同時編集の競合はありません。';
+  for(const item of items){const card=document.createElement('article');for(const v of item.versions){const p=document.createElement('p');p.textContent=(v.note.title||'メモ')+' · '+new Date(v.date).toLocaleString();const save=document.createElement('button');save.textContent='この版のJSONを保存';save.onclick=()=>M.download(new Blob([JSON.stringify(v.note,null,2)],{type:'application/json'}),'TT_Notes_2_version_'+v.id+'.json',card).click();card.append(p,save);}const keep=document.createElement('button');keep.textContent='両方残して解決';keep.onclick=()=>action(keep,async()=>{await D.keepBoth(item.id);card.textContent='双方の保存を完了しました。同期後に一覧へ反映されます。';paint();});card.append(keep);list.append(card);}
+ });
+ window.addEventListener('tt-drive-state',paint);paint();
+ // Also reachable from the existing settings dialog and start screen sidebar.
+ const settings=document.querySelector('#settings-dialog .settings-section');if(settings){const b=button.cloneNode(true);b.onclick=()=>{document.getElementById('settings-dialog')?.close();button.click();};settings.prepend(b);}
+})();
