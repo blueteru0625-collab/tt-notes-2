@@ -290,6 +290,7 @@ window.TTEditing=(()=>{
   updateSelectionButton();
   function beginSelection(kind,ids=[]){
    if(busy||!h.page()||h.canBegin?.()===false)return;
+   if(!mode||pasting)selectButton.dataset.origin=inputMode||"pen";
    closeActions();cancelTransform();h.begin?.();h.finish();if(!multiView)multiView=h.beginPages?.();
    if(selectionKind!==kind){selectionKind=kind;updateSelectionButton();}
    mode=true;pasting=false;selectionPage=h.page();

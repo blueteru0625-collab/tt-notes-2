@@ -36,7 +36,7 @@
  <section><h3>全データのバックアップ</h3><p>メモ・フォルダ・図・録音・設定を分割ZIPで書き出します。APIキーとログイン情報は含みません。</p>
  <button type="button" data-export>完全バックアップを書き出す</button><p data-export-state role="status"></p><div data-downloads></div></section>
  <section><h3>同時編集の確認</h3><p>異なる内容が同時に届いた場合、両方を保持します。「両方残す」で保存版を別メモに分けられます。</p><button type="button" data-conflicts>競合を確認</button><div data-conflict-list></div></section>
- <footer>コード版：TT_Notes_2 RC3 · 元のTT_Notesは変更されません。</footer>`;
+ <footer>コード版：TT_Notes_2 RC4 · 元のTT_Notesは変更されません。</footer>`;
  document.body.append(dialog);const q=s=>dialog.querySelector(s),state=q('[data-state]');const field=q('[data-client]');field.value=D.state().clientId;
  const copy=document.createElement('button');copy.type='button';copy.textContent='他端末用にIDをコピー';
  copy.onclick=async()=>{try{if(!field.value.trim())return;await navigator.clipboard.writeText(field.value.trim());copy.textContent='コピーしました';setTimeout(()=>copy.textContent='他端末用にIDをコピー',2500);}catch{field.focus();field.select();}};

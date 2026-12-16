@@ -39,3 +39,31 @@
  #input-dock .input-mode-switch #content-object-control button{padding-inline:2px}
  .start-header .start-tools{gap:3px}
 }
+
+/* RC4 – keep expanded and abbreviated mode labels on one type scale. */
+#input-dock .input-mode-switch{--mode-size:13px}
+.phone-display #input-dock .input-mode-switch,.wide-toolbar #input-dock .input-mode-switch{--mode-size:12px}
+@media(max-width:700px){#input-dock .input-mode-switch{--mode-size:11px}}
+@media(max-width:370px){body #input-dock .input-mode-switch{--mode-size:10px}}
+#input-dock .input-mode-switch :is(#input-mode-pen,#input-mode-text,#list-mode-other,#content-select,#content-selection-menu>summary),
+#input-dock .input-mode-switch :is(#content-select,#list-mode-other)>span,
+#input-dock .input-mode-switch :is(#input-mode-pen,#input-mode-text)>.input-mode-label::after{
+ font-family:system-ui,"Yu Gothic UI","Noto Sans JP",sans-serif!important;
+ font-weight:600!important;font-size:var(--mode-size)!important;letter-spacing:normal!important;line-height:1.2!important
+}
+#input-dock .input-mode-switch :is(#input-mode-pen,#input-mode-text)>.input-mode-label{font-family:inherit!important;font-weight:inherit!important}
+#input-dock #content-object-control:has(#content-select[aria-pressed=true]) :is(#content-select,#content-selection-menu>summary),
+#input-dock .input-mode-switch :is(#input-mode-pen,#input-mode-text,#list-mode-other)[aria-pressed=true]{
+ background:#213a55!important;color:#fff!important;border-color:#213a55!important
+}
+#input-dock #content-object-control:has(#content-select[aria-pressed=true]){background:#213a55;border-radius:7px}
+#input-dock #content-object-control:has(#content-select[aria-pressed=true]) #content-selection-menu>summary{border-left:1px solid #ffffff50!important}
+#input-dock .input-mode-switch:has(#content-select[aria-pressed=true][data-origin=pen]) #input-mode-pen,
+#input-dock .input-mode-switch:has(#content-select[aria-pressed=true][data-origin=text]) #input-mode-text,
+#input-dock .input-mode-switch:has(#content-select[aria-pressed=true][data-origin=todo]) #list-mode-other{
+ background:#507493!important;color:white!important;border-radius:7px
+}
+#input-dock .input-mode-switch :is(#input-mode-pen,#input-mode-text,#list-mode-other,#content-select)>span{color:inherit!important}
+@media(min-width:760px) and (max-width:1040px){
+ .wide-toolbar #input-dock .input-mode-switch{--mode-size:11px}
+}
