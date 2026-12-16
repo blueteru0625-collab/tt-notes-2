@@ -20,7 +20,19 @@ self.onmessage=e=>{const port=e.ports[0];if(!port)return;e.waitUntil((async()=>{
 self.onfetch=e=>{if(e.request.method!=='GET'||!e.request.url.startsWith(base))return;
 const u=new URL(e.request.url);u.search='';if(u.href===base)u.pathname+='index.html';
 if(!assets.includes('./'+u.href.slice(base.length)))return;
-e.respondWith((async()=>{const c=await caches.open(cacheName);return await c.match(u.href)||fetch(e.request)})())};
+e.respondWith((async()=>{const c=await caches.open(cacheName);const hit=await c.match(u.href);
+if(hit && u.href===absolute('./body-editor.js') &&
+   (await hit.clone().text()).includes("TTBodyRelease='tt-notes-2-rc2'") &&
+   (await (await c.match(absolute('./__only')))?.text())!=='true'){
+  try {
+    const fresh=await fetch(u.href+'?v=tt-notes-2-rc4-input1',{cache:'reload'});
+    if(fresh.ok && (await fresh.clone().text()).includes("TTBodyRelease='tt-notes-2-rc4'")){
+      await c.put(u.href,fresh.clone()).catch(()=>{});
+      return fresh;
+    }
+  } catch {} // Keep the previous copy when offline and retry next load.
+}
+return hit||fetch(e.request)})())};
 // Refresh previously cached branding without resetting offline preferences.
 self.onactivate = event => event.waitUntil((async () => {
   const cache = await caches.open(cacheName);
