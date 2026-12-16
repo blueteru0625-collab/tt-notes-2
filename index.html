@@ -12,10 +12,10 @@
   <meta name="apple-mobile-web-app-title" content="TT_Notes_2">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="Apple Pencilの手書きとテキスト入力をひとつに。オフラインでも使えるメモアプリ。">
-  <link rel="manifest" href="./manifest.webmanifest?v=rc4" crossorigin="use-credentials">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png?v=rc4">
-  <link rel="apple-touch-icon-precomposed" href="./icon.png?v=rc4">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=rc4">
+  <link rel="manifest" href="./manifest.webmanifest?v=rc4-logo3" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png?v=rc4-logo3">
+  <link rel="apple-touch-icon-precomposed" href="./icon.png?v=rc4-logo3">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=rc4-logo3">
   
   <link rel="stylesheet" href="./styles.css?v=tt-notes-2-rc4">
   <title>TT_Notes_2 | 手書きとメモ</title>
@@ -29,7 +29,7 @@
 <div id="app">
   <aside id="sidebar" class="sidebar" aria-label="メモ一覧">
     <div class="brand-row">
-      <img class="brand-mark" src="./icons/tt-notes-192.png?v=rc4" alt="">
+      <img class="brand-mark" src="./icons/tt-notes-192.png?v=rc4-logo3" alt="">
       <div class="brand-copy"><strong>TT_Notes_2</strong><small>思いつきを、そのまま。</small></div>
       <button class="icon-btn sidebar-close" id="close-sidebar" title="閉じる" aria-label="閉じる">×</button>
     </div>
@@ -69,7 +69,7 @@
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <div class="dialog-head"><div><div class="eyebrow">PREFERENCES</div><h2 id="settings-title">設定・データ管理</h2></div><button id="close-settings" class="icon-btn" aria-label="設定を閉じる">×</button></div>
   <div class="dialog-body"><section class="settings-section"><h3>ペン・マーカーの初期設定</h3><p>起動時の道具と、それぞれの初期の太さを選べます。作業中は上のツールバーで変更できます。</p><label class="field-label">起動時の道具<select id="default-tool"><option value="pen">ペン</option><option value="pencil">鉛筆</option></select></label><div class="writing-default-grid"><label class="field-label">ペンの初期の太さ<select id="default-pen"><option value="2">極細</option><option value="3">細</option><option value="4">中</option><option value="6">太</option><option value="9">極太</option></select></label><label class="field-label">鉛筆の初期の太さ<select id="default-pencil"><option value="2">極細</option><option value="3">細</option><option value="4">中</option><option value="6">太</option><option value="9">極太</option></select></label><label class="field-label">マーカーの初期の太さ<select id="default-marker"><option value="2">極細</option><option value="3">細</option><option value="4">中</option><option value="6">太</option><option value="9">極太</option></select></label></div><button class="primary-small" id="save-writing-settings">保存して適用</button><p id="writing-settings-status" role="status"></p><small>この端末・ブラウザに保存します。保存済みの筆跡の太さは変わりません。</small></section><section class="settings-section"><h3>認識サービスの設定</h3><p id="recognition-settings-summary" role="status"></p><p id="recognition-feature-summary"></p><div class="action-row"><button id="manage-handwriting-settings" class="secondary-small">手書き文字認識の設定</button><button id="manage-audio-settings" class="secondary-small">音声文字起こしの設定</button></div><p>Geminiキーは手書き・音声で共通です。一度設定すると、この端末・ブラウザに保存され、次回から初期設定は不要です。変更・削除はここで行えます。</p><small>APIキーと確認内容はこのブラウザ内に保存します。メモの同期・バックアップには含めません。別の端末・ブラウザでは初回設定が必要です。ブラウザのデータを削除すると、この設定も消えます。</small></section><section class="settings-section"><h3>圏外で使う準備</h3><p id="app-build-status" role="status"></p><button id="app-update" class="secondary-small">アプリを更新</button><p id="offline-state" role="status">準備状況を確認中…</p><progress id="offline-progress" hidden aria-label="オフライン保存の進捗" style="width:100%;height:18px;margin-bottom:12px"></progress><button id="offline-prepare" class="primary-small">オフライン用データを保存</button><p>初回とアプリ更新後にオンラインで実行してください。アプリ本体と日本語・英語の文字認識データをこの端末に保存します。準備後は、起動・手書き・端末内OCR・検索を通信なしで利用できます。OCR.spaceとGeminiの認識には通信が必要です。</p><label><input type="checkbox" id="local-only"> 通信を停止して端末だけで使う</label><p>この設定中はクラウド同期を行いません。解除すると再開します。圏外で使うデータは、このブラウザ・端末に保存済みのメモです。</p><small>端末内データは端末のロックで保護してください。ブラウザのデータ削除や保存領域の自動解放後は、オンラインで再準備が必要です。</small></section>
-    <section class="settings-section"><h3>TT_Notes_2をホーム画面に追加</h3><img src="./icons/tt-notes-apple.png" width="64" height="64" alt="TT_Notes_2のアプリアイコン" style="border-radius:14px"><p id="install-state" role="status"></p><button id="install-app" class="primary-small" hidden>TT_Notes_2をインストール</button><p>iPad・iPhone：Safariでこのメモ画面を開き、共有 →「ホーム画面に追加」。表示される場合は「Webアプリとして開く」をオンにして追加します。</p><p>Android：Chromeのメニュー →「ホーム画面に追加」→「インストール」。インストールの項目がない場合はショートカットとして追加できます。</p><p>追加する名前は TT_Notes_2 です。オフラインでも使う場合は、この設定画面で「オフライン用データを保存」も実行してください。</p></section><section class="settings-section"><h3>メモのバックアップ</h3><p>データはまず各端末のブラウザ内に保存されます。紛失防止のため、定期的なバックアップをおすすめします。</p><div class="action-row"><button title="JSONには資料・録音本体は含まれません。各メモのZIP保存も利用してください" id="export-json" class="primary-small">全メモを書き出す（JSON）</button><button id="import-btn" class="secondary-small">メモを読み込む</button><input id="import-file" type="file" accept=".json,.txt,.md,application/json,text/plain,text/markdown" hidden></div><small>Samsung Notesからテキストとして共有・保存した .txt も読み込めます。手書き専用形式 .sdocx は未対応です。</small></section>
+    <section class="settings-section"><h3>TT_Notes_2をホーム画面に追加</h3><img src="./icons/tt-notes-apple.png?v=rc4-logo3" width="64" height="64" alt="TT_Notes_2のアプリアイコン" style="border-radius:14px"><p id="install-state" role="status"></p><button id="install-app" class="primary-small" hidden>TT_Notes_2をインストール</button><p>iPad・iPhone：Safariでこのメモ画面を開き、共有 →「ホーム画面に追加」。表示される場合は「Webアプリとして開く」をオンにして追加します。</p><p>Android：Chromeのメニュー →「ホーム画面に追加」→「インストール」。インストールの項目がない場合はショートカットとして追加できます。</p><p>追加する名前は TT_Notes_2 です。オフラインでも使う場合は、この設定画面で「オフライン用データを保存」も実行してください。</p></section><section class="settings-section"><h3>メモのバックアップ</h3><p>データはまず各端末のブラウザ内に保存されます。紛失防止のため、定期的なバックアップをおすすめします。</p><div class="action-row"><button title="JSONには資料・録音本体は含まれません。各メモのZIP保存も利用してください" id="export-json" class="primary-small">全メモを書き出す（JSON）</button><button id="import-btn" class="secondary-small">メモを読み込む</button><input id="import-file" type="file" accept=".json,.txt,.md,application/json,text/plain,text/markdown" hidden></div><small>Samsung Notesからテキストとして共有・保存した .txt も読み込めます。手書き専用形式 .sdocx は未対応です。</small></section>
     <section class="settings-section"><h3>端末間の同期</h3><p>「Drive設定」から同じGoogleアカウントで接続してください。オフライン時は端末に保存し、再接続時に同期します。</p><button class="primary-small" id="sync-now-btn">今すぐ同期</button> <div id="cloud-feedback" class="feedback" aria-live="polite"></div><p>同じメモを同時に編集した場合は、競合した内容を別のメモとして残します。</p></section>
     <section class="settings-section"><h3>アプリについて</h3><p>iPadのSafariで開き、共有 →「ホーム画面に追加」で専用アイコンから起動できます。初回ログイン・オフライン準備・端末間同期には通信が必要です。「オフライン準備完了」を確認した端末では、圏外でも起動・編集できます。</p><button id="persist-btn" class="secondary-small">端末内データの保存保護をリクエスト</button><small id="persist-feedback"></small></section>
   </div>
@@ -100,7 +100,7 @@
 <script src="./lists.js?v=tt-notes-2-rc4" defer></script><script src="./paper-settings.js?v=tt-notes-2-rc4" defer></script><script src="./row-edit.js?v=tt-notes-2-rc4" defer></script>
 <script src="./meeting-catalog.js?v=tt-notes-2-rc4" defer></script>
 <script src="./meeting-presets.js?v=tt-notes-2-rc4" defer></script>
-<script src="./start.js?v=tt-notes-2-rc4" defer></script>
+<script src="./start.js?v=tt-notes-2-rc4-logo3" defer></script>
 <script src="./file-intake.js?v=tt-notes-2-rc4" defer></script>
 <script src="./wide-toolbar.js?v=tt-notes-2-rc4" defer></script>
 <script src="./recordings.js?v=tt-notes-2-rc4" defer></script>
