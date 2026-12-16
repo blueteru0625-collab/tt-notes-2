@@ -1,0 +1,84 @@
+const base=self.registration.scope,url=p=>new URL(p,base).href;
+const name='ttnotes2-'+build+'-'+base,legacy='ttnotes2-rc4-'+base,flag=url('./__only');
+const extras=p=>p.startsWith('./ocr/')||p.startsWith('./vendor/pdf/');
+const main=assets.filter(p=>!extras(p));
+const simd=()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch{return false}};
+const core='./ocr/core/tesseract-core-'+(simd()?'simd-':'')+'lstm.wasm.js';
+const ocr=assets.filter(p=>p.startsWith('./ocr/')&&(!p.includes('/core/')||p===core));
+const pdf=assets.filter(p=>p.startsWith('./vendor/pdf/'));
+const key=p=>url(p)+'?v='+build;
+async function stopped(c){return (await (await c.match(flag))?.text())==='true'}
+async function store(c,p){
+ const k=key(p);
+ if(await c.match(k))return;
+ const r=await fetch(k,{cache:'reload'});
+ if(!r.ok)throw Error(p+' HTTP '+r.status);
+ if(p==='./index.html'||p==='./body-editor.js'){
+   if(!(await r.clone().text()).includes('tt-notes-2-'+build))throw Error('版が一致しません');
+ }
+ await c.put(k,r);
+}
+async function prepare(c,list,port){
+ let count=0;
+ for(let i=0;i<list.length;i+=6)await Promise.all(list.slice(i,i+6).map(async p=>{
+   await store(c,p);
+   port?.postMessage({progress:++count,total:list.length,file:p});
+ }));
+}
+async function previous(){
+ const names=await caches.keys();
+ return names.filter(k=>k!==name&&k.startsWith('ttnotes2-rc')&&k.endsWith('-'+base));
+}
+self.oninstall=e=>e.waitUntil((async()=>{
+ const c=await caches.open(name);
+ const prior=(await previous()).pop();
+ const old=prior?await caches.open(prior):null;
+ const oldKey=p=>prior===legacy?url(p):url(p)+'?v='+prior.slice('ttnotes2-'.length,-base.length-1);
+ if(old&&await stopped(old))throw Error('通信停止中');
+ if(old&&await old.match(oldKey('./index.html'))){
+   await prepare(c,main);
+   for(const p of [...ocr,...pdf]){
+     const r=await old.match(oldKey(p));if(r)await c.put(key(p),r);
+   }
+ }
+ await self.skipWaiting();
+})());
+self.onactivate=e=>e.waitUntil((async()=>{
+ await self.clients.claim();
+ const c=await caches.open(name);
+ if(await c.match(key('./index.html'))&&await c.match(key('./body-editor.js'))){
+   const keys=new Set((await c.keys()).map(r=>r.url));
+   if(main.every(p=>keys.has(key(p))))for(const prior of await previous())if(!await stopped(await caches.open(prior)))await caches.delete(prior);
+ }
+})());
+self.onmessage=e=>{
+ const port=e.ports[0];if(!port)return;
+ e.waitUntil((async()=>{
+  try{
+   const c=await caches.open(name);
+   if(e.data.type==='LOCAL_ONLY')await c.put(flag,new Response(String(e.data.value)));
+   const localOnly=await stopped(c);
+   if(e.data.type==='PREPARE'){
+     if(localOnly)throw Error('通信停止中です');
+     const {ocr:wantOCR=true,pdf:wantPDF=true}=e.data.value||{};
+     await prepare(c,[...main,...(wantOCR?ocr:[]),...(wantPDF?pdf:[])],port);
+   }
+   const keys=new Set((await c.keys()).map(r=>r.url)),ready=list=>list.every(p=>keys.has(key(p)));
+   port.postMessage({done:true,localOnly,appReady:ready(main),ocrReady:ready(ocr),pdfReady:ready(pdf)});
+  }catch(err){port.postMessage({done:true,error:err.message})}
+ })());
+};
+self.onfetch=e=>{
+ const req=e.request;
+ if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('range'))return;
+ const u=new URL(req.url),p='./'+(u.pathname.slice(new URL(base).pathname.length)||'index.html');
+ if(!assets.includes(p)||u.searchParams.has('v')&&u.searchParams.get('v')!==build)return;
+ e.respondWith((async()=>{
+   const c=await caches.open(name),k=key(p),hit=await c.match(k);
+   if(hit)return hit;
+   if(await stopped(c))return Response.error();
+   const r=await fetch(req);
+   if(r.ok&&!r.redirected)try{await c.put(k,r.clone())}catch{}
+   return r;
+ })());
+};

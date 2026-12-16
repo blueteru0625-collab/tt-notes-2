@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id);let registration,startPromise,busy=false;
  function message(text){$('offline-state').textContent=text;}
  function show(s){Object.assign(state,s);$('local-only').checked=state.localOnly;
- if(!busy)message(state.appReady?(state.ocrReady?'オフライン準備完了：起動・編集・端末内OCR・検索が使えます。外部の手書き認識には通信が必要です。':'起動・編集・検索は準備完了。文字認識データは未保存です。'):'下のボタンで、オフライン用データと文字認識データを保存してください。');
+ if(!busy)message(state.appReady?(state.ocrReady?'オフライン準備完了：起動・編集・端末内OCR・検索が使えます。外部の手書き認識には通信が必要です。':'起動・編集・検索は準備完了。文字認識データは未保存です。'):'下のボタンでオフライン用データを保存してください。');
  }
  function bounded(p,ms,text){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(text)),ms);})]).finally(()=>clearTimeout(timer));}
  async function rpc(type,value,onProgress){
@@ -35,7 +35,7 @@
    startPromise=(async()=>{
     if(!('serviceWorker'in navigator))throw Error('この画面ではオフライン保存を利用できません。HTTPSのアプリURLをSafariなどの通常ブラウザで開いてください。');
     registration=await bounded(navigator.serviceWorker.getRegistration('./'),15000,'保存機能を確認できませんでした。アプリを開き直して再試行してください。');
-    if(!registration||!state.localOnly)registration=await bounded(navigator.serviceWorker.register('./service-worker.js?build=ttn2rc2',{scope:'./',updateViaCache:'none'}),30000,'保存機能を登録できませんでした。通信とログイン状態を確認してください。');
+    if(!registration||!state.localOnly)registration=await bounded(navigator.serviceWorker.register('./service-worker.js?build=ttn2rc5',{scope:'./',updateViaCache:'none'}),30000,'保存機能を登録できませんでした。通信とログイン状態を確認してください。');
     await waitForActive(registration);
    })();
    try{await startPromise;}finally{startPromise=null;}
@@ -61,8 +61,8 @@
     if(navigator.onLine===false)throw Error('通信できません。オンラインになってから保存してください。');
     await start();await rpc('LOCAL_ONLY',false);
     button.textContent='データを保存中…';
-    const result=await rpc('PREPARE',null,p=>{const percent=Math.floor(p.progress/Math.max(1,p.total)*100);progress.max=p.total;progress.value=p.progress;detail=(p.phase||'保存中')+' '+p.progress+' / '+p.total+' ファイル（'+percent+'%）'+(p.file?' · '+p.file:'');paint();});
-    if(!result.appReady||!result.ocrReady)throw Error('必要なデータが揃っていません。もう一度保存を実行してください。');
+    const result=await rpc('PREPARE',{ocr:$('save-ocr').checked,pdf:$('save-pdf').checked},p=>{const percent=Math.floor(p.progress/Math.max(1,p.total)*100);progress.max=p.total;progress.value=p.progress;detail=(p.phase||'保存中')+' '+p.progress+' / '+p.total+' ファイル（'+percent+'%）'+(p.file?' · '+p.file:'');paint();});
+    if(!result.appReady||($('save-ocr').checked&&!result.ocrReady)||($('save-pdf').checked&&!result.pdfReady))throw Error('必要なデータが揃っていません。もう一度保存を実行してください。');
     clearInterval(tick);busy=false;show(result);progress.max=1;progress.value=1;button.textContent='保存完了・もう一度確認';
     // Persistence permission is optional and must never hide successful completion.
     navigator.storage?.persist?.().catch(()=>{});

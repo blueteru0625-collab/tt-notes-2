@@ -58,9 +58,13 @@
   function newNote(title='',text=''){
     const id=uid(), t=now();title=uniqueTitle(title||provisionalTitle(t));return {id,listsVersion:3,lists:{shopping:[],todo:[]},listView:'',sheetVersion:1,textStyleVersion:2,bodyFlowVersion:1,paperVersion:1,inkVersion:1,objectVersion:1,mediaVersion:1,recognitionVersion:1,documentVersion:1,transcripts:[],attachments:[],kind:'note',folderId:selectedFolder,title,body:text,createdAt:t,updatedAt:t,deleted:false,lastMode:'text',pageIndex:0,pages:[{id:uid(),canvas:C.settings({paperWidthMm:210,paperHeightMm:297,aspect:210/297}),strokes:[]}]};
   }
+  function validPoints(points){
+    if(points.length<=25000 && points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&Math.abs(p[0])<=1e7&&Math.abs(p[1])<=1e7&&p[2]>=.1&&p[2]<=1))return points;
+    return points.slice(0,25000).filter(q=>Array.isArray(q)&&Number.isFinite(q[0])&&Number.isFinite(q[1])).map(q=>[clip(q[0],-10000000,10000000),clip(q[1],-10000000,10000000),clip(Number(q[2])||.5,.1,1)]);
+  }
   function normalizeNote(n){
     if(!n||typeof n!=='object'||typeof n.id!=='string'||n.id.length>90)return null;
-    const pages = Array.isArray(n.pages)?n.pages.slice(0,300).map(p=>({id:typeof p.id==='string'?p.id:uid(),canvas:C.settings(p.canvas),...(Number.isInteger(p.listGapBefore)&&p.listGapBefore>0&&p.listGapBefore<1000000?{listGapBefore:p.listGapBefore}:{}),...(['hard','soft'].includes(p.listPageBreakBefore)?{listPageBreakBefore:p.listPageBreakBefore}:{}),texts:C.texts(p.texts),objects:C.objects(p.objects),background:p.background&&p.background.asset?{asset:p.background.asset,sourceAsset:p.background.sourceAsset||null,text:String(p.background.text||'').slice(0,500000),x:Number(p.background.x)||0,y:Number(p.background.y)||0,w:Math.max(1,Number(p.background.w)||1000),h:Math.max(1,Number(p.background.h)||1400)}:null,...(p.handwritingResults?{handwritingResults:Object.fromEntries(['ocrspace','gemini'].filter(k=>p.handwritingResults?.[k]).map(k=>[k,{text:String(p.handwritingResults[k].text||'').slice(0,50000),inkHash:String(p.handwritingResults[k].inkHash||''),provider:k,updatedAt:Number(p.handwritingResults[k].updatedAt)||0}]))}:{} ),handwriting:p.handwriting?{text:String(p.handwriting.text||'').slice(0,50000),inkHash:String(p.handwriting.inkHash||''),provider:String(p.handwriting.provider||''),updatedAt:Number(p.handwriting.updatedAt)||0}:null,ocr:{text:String(p.ocr?.text||'').slice(0,50000),inkHash:String(p.ocr?.inkHash||''),updatedAt:Number(p.ocr?.updatedAt)||0},strokes:Array.isArray(p.strokes)?p.strokes.slice(0,20000).filter(s=>s&&Array.isArray(s.points)).map(s=>({id:typeof s.id==='string'?s.id:uid(),tool:['marker','pencil'].includes(s.tool)?s.tool:'pen',color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#263a51',size:clip(Number(s.size)||4,.1,40),points:s.points.slice(0,25000).filter(q=>Array.isArray(q)&&Number.isFinite(q[0])&&Number.isFinite(q[1])).map(q=>[clip(q[0],-10000000,10000000),clip(q[1],-10000000,10000000),clip(Number(q[2])||.5,.1,1)]),...C.layerFields(s),...C.shapeFields(s)})):[]})) : [];
+    const pages = Array.isArray(n.pages)?n.pages.slice(0,300).map(p=>({id:typeof p.id==='string'?p.id:uid(),canvas:C.settings(p.canvas),...(Number.isInteger(p.listGapBefore)&&p.listGapBefore>0&&p.listGapBefore<1000000?{listGapBefore:p.listGapBefore}:{}),...(['hard','soft'].includes(p.listPageBreakBefore)?{listPageBreakBefore:p.listPageBreakBefore}:{}),texts:C.texts(p.texts),objects:C.objects(p.objects),background:p.background&&p.background.asset?{asset:p.background.asset,sourceAsset:p.background.sourceAsset||null,text:String(p.background.text||'').slice(0,500000),x:Number(p.background.x)||0,y:Number(p.background.y)||0,w:Math.max(1,Number(p.background.w)||1000),h:Math.max(1,Number(p.background.h)||1400)}:null,...(p.handwritingResults?{handwritingResults:Object.fromEntries(['ocrspace','gemini'].filter(k=>p.handwritingResults?.[k]).map(k=>[k,{text:String(p.handwritingResults[k].text||'').slice(0,50000),inkHash:String(p.handwritingResults[k].inkHash||''),provider:k,updatedAt:Number(p.handwritingResults[k].updatedAt)||0}]))}:{} ),handwriting:p.handwriting?{text:String(p.handwriting.text||'').slice(0,50000),inkHash:String(p.handwriting.inkHash||''),provider:String(p.handwriting.provider||''),updatedAt:Number(p.handwriting.updatedAt)||0}:null,ocr:{text:String(p.ocr?.text||'').slice(0,50000),inkHash:String(p.ocr?.inkHash||''),updatedAt:Number(p.ocr?.updatedAt)||0},strokes:Array.isArray(p.strokes)?p.strokes.slice(0,20000).filter(s=>s&&Array.isArray(s.points)).map(s=>({id:typeof s.id==='string'?s.id:uid(),tool:['marker','pencil'].includes(s.tool)?s.tool:'pen',color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#263a51',size:clip(Number(s.size)||4,.1,40),points:validPoints(s.points),...C.layerFields(s),...C.shapeFields(s)})):[]})) : [];
     if(!pages.length)pages.push({id:uid(),canvas:C.settings({paperWidthMm:210,paperHeightMm:297,aspect:210/297}),strokes:[]});
     const audioHints=window.TTMeetings?.normalizeHints(n.audioHints),meetingDetails=window.TTMeetings?.normalizeDetails(n.meetingDetails);
     return {id:n.id,...(typeof n.voiceLink?.id==='string'?{voiceLink:deepCopy(n.voiceLink)}:{}),...(audioHints?{audioHints}:{}),...(meetingDetails?{meetingDetails}:{}),...(n.lists||n.listsVersion?{listsVersion:3,lists:window.TTLists?window.TTLists.normalize(n.lists):{shopping:[],todo:[]},todoHeaderHidden:!!n.todoHeaderHidden,todoOptions:window.TTLists?.normalizeOptions(n.todoOptions),listView:['shopping','todo'].includes(n.listView)?n.listView:''}:{}),...(n.starter?{starter:true}:{}),sheetVersion:1,textStyleVersion:2,bodyFlowVersion:1,paperVersion:1,inkVersion:1,objectVersion:1,mediaVersion:1,recognitionVersion:1,documentVersion:1,transcripts:Array.isArray(n.transcripts)?n.transcripts.filter(t=>t&&typeof t.id==='string').slice(0,1000).map(R.normalizeTranscript):[],attachments:Array.isArray(n.attachments)?n.attachments.filter(a=>a&&typeof a.id==='string'&&typeof a.noteId==='string'&&typeof a.name==='string').slice(0,1000):[],kind:n.kind==='folder'?'folder':'note',folderId:typeof n.folderId==='string'?n.folderId:'',parentId:typeof n.parentId==='string'?n.parentId:'',title:String(n.title||'無題のメモ').slice(0,140),body:String(n.body||'').slice(0,500000),createdAt:Number(n.createdAt)||now(),updatedAt:Number(n.updatedAt)||now(),deleted:!!n.deleted,lastMode:['ink','mixed','handwriting','audio'].includes(n.lastMode)?n.lastMode:'text',pageIndex:clip(Number(n.pageIndex)||0,0,pages.length-1),pages};
@@ -88,7 +92,7 @@
     });
   }
   async function persistNote(n){const stamp=n.updatedAt;try{await dbWriteMany([n]);if(n.updatedAt===stamp)dirtyNotes.delete(n.id);setSaved(dirtyNotes.size>0);return true;}catch(e){setSaved(true);toast('保存エラー：空き容量やブラウザ設定を確認してください');console.error(e);return false;}}
-  function scheduleSave(n,delay=330){if(!n)return;if(n.id===activeId)noteEditedHere(n);dirtyNotes.add(n.id);pendingSyncIds.add(n.id);n.updatedAt=Math.max(now(),(n.updatedAt||0)+1);setSaved(true);clearTimeout(changeTimer);const commit=async()=>{if(drawing||now()-lastInkAt<900){changeTimer=setTimeout(commit,350);return;}try{await flushChanges();}catch{changeTimer=setTimeout(commit,3000);return;}requestSync(1200);};changeTimer=setTimeout(commit,delay);clearTimeout(listTimer);listTimer=setTimeout(()=>{if(!drawing&&now()-lastInkAt>900&&!document.body.classList.contains('sidebar-collapsed'))renderList();},1200);}
+  function scheduleSave(n,delay=330){if(!n)return;checkedNotes.delete(n);if(n.id===activeId)noteEditedHere(n);dirtyNotes.add(n.id);pendingSyncIds.add(n.id);n.updatedAt=Math.max(now(),(n.updatedAt||0)+1);setSaved(true);clearTimeout(changeTimer);const commit=async()=>{if(drawing||now()-lastInkAt<900){changeTimer=setTimeout(commit,350);return;}try{await flushChanges();}catch{changeTimer=setTimeout(commit,3000);return;}requestSync(1200);};changeTimer=setTimeout(commit,delay);clearTimeout(listTimer);listTimer=setTimeout(()=>{if(!drawing&&now()-lastInkAt>900&&!document.body.classList.contains('sidebar-collapsed'))renderList();},1200);}
   async function flushChanges(){clearTimeout(changeTimer);changeTimer=null;for(const id of [...dirtyNotes]){const n=notes.get(id);if(n&&!await persistNote(n))throw Error('端末への保存に失敗しました。内容を保持して再試行します');}}
   async function saveImmediate(n){n.updatedAt=now();if(await persistNote(n))noteEditedHere(n);renderList();requestSync(1500);}
 
@@ -191,6 +195,7 @@
     const w=Math.max(1,Math.round(g.w*ratio)),h=Math.max(1,Math.round(g.h*ratio));
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;inkHasComplete=false;renderPage();return true;}return false;
   }
+  const compactPoint=p=>[Math.round(p[0]*10)/10,Math.round(p[1]*10)/10,Math.round(p[2]*100)/100];
   function getCanvasCoords(e){const rect=inkRect||$('ink-canvas').getBoundingClientRect(),g=inkGeometry||geometry();return [(e.clientX-rect.left)/rect.width*g.w/g.zoom+g.x,(e.clientY-rect.top)/rect.height*g.h/g.zoom+g.y,e.pressure>0?clip(e.pressure,.15,1):.5];}
   function canvasTransform(ctx,c){const g=inkGeometry||geometry();ctx.setTransform(c.width/g.w*g.zoom,0,0,c.height/g.h*g.zoom,-g.x*c.width/g.w*g.zoom,-g.y*c.height/g.h*g.zoom);}
   const pencilPatterns=new Map();
@@ -203,7 +208,7 @@
   function drawPageInk(ctx,page,c){
     if(!document.createElement){page.strokes.forEach(s=>drawStroke(ctx,s));return true;}
     const g=geometry(),key=[c.width,c.height,g.x,g.y,g.w,g.h,g.zoom].join(':');
-    const cacheId=page.id+(selectionPreviewKeys?':selection':'');
+    const cacheId=JSON.stringify([page.id,!!selectionPreviewKeys,key]);
     let cached=inkRasters.get(cacheId);
     const unchanged=cached&&cached.key===key&&cached.strokes.length<=page.strokes.length&&cached.strokes.every((s,i)=>s===page.strokes[i])&&(!cached.partialStroke||cached.partialStroke===page.strokes[cached.strokes.length]);
     if(!unchanged){const bitmap=document.createElement('canvas');bitmap.width=c.width;bitmap.height=c.height;cached={bitmap,key,strokes:[]};}
@@ -643,11 +648,11 @@
     const p=getCanvasCoords(e);
     if(tool==='lasso'){drawing={pointerId:e.pointerId,lasso:true,points:[p]};showLasso();return;}
     if(tool==='range'){drawing={pointerId:e.pointerId,range:true,start:p,end:p};showEraseBox();return;}
-    if(shape){drawing={pointerId:e.pointerId,shape:tool,start:p,stroke:{id:uid(),tool:'pen',color:inkColor,size,points:[p]}};return;}
+    if(shape){drawing={pointerId:e.pointerId,shape:tool,start:p,stroke:{id:uid(),tool:'pen',color:inkColor,size,points:[compactPoint(p)]}};return;}
     if(tool==='eraser'){
       eraseAffected=false;drawing={pointerId:e.pointerId,eraser:true,history:{key:historyKey(),strokes:page.strokes.slice()},layered:C.hasLayers(page)};eraseAt(p);
     }else{
-      drawing={pointerId:e.pointerId,stroke:{id:uid(),tool:['marker','pencil'].includes(tool)?tool:'pen',color:inkColor,size,points:[p]}};
+      drawing={pointerId:e.pointerId,stroke:{id:uid(),tool:['marker','pencil'].includes(tool)?tool:'pen',color:inkColor,size,points:[compactPoint(p)]}};
       drawNewPoints(drawing.stroke,[p]);
     }
   }
@@ -697,7 +702,7 @@
     const samples=e.getCoalescedEvents?.();const events=samples?.length?samples:[e];
     if(drawing.eraser){for(const sample of events)eraseAt(getCanvasCoords(sample));return;}
     const stroke=drawing.stroke,points=stroke.points,tail=[points[points.length-1]];
-    for(const sample of events){const p=getCanvasCoords(sample),last=points[points.length-1];if((last[0]-p[0])**2+(last[1]-p[1])**2>.0625){points.push(p);tail.push(p);}}
+    for(const sample of events){const p=compactPoint(getCanvasCoords(sample)),last=points[points.length-1];if((last[0]-p[0])**2+(last[1]-p[1])**2>.25||Math.abs(p[2]-last[2])>.05){points.push(p);tail.push(p);}}
     if(tail.length>1)drawNewPoints(stroke,tail);
   }
   function onPointerUp(e){
@@ -837,18 +842,26 @@
     const clean=n=>{const c=deepCopy(n);delete c.updatedAt;delete c.lastMode;delete c.pageIndex;for(const p of c.pages||[])for(const k of ['zoom','x','y'])if(p.canvas)delete p.canvas[k];return c;};
     const b=clean(base),l=clean(local),r=clean(remote),eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),FAIL=Symbol();
     const scalar=(b,l,r)=>eq(l,r)?l:eq(l,b)?r:eq(r,b)?l:FAIL;
-    const collection=(b=[],l=[],r=[])=>{const value=scalar(b,l,r);if(value!==FAIL)return value;
+    const collection=(b=[],l=[],r=[],pages=false)=>{const value=scalar(b,l,r);if(value!==FAIL)return value;
       if(![b,l,r].every(a=>Array.isArray(a)&&a.every(x=>x&&typeof x.id==='string')))return FAIL;
       const bm=new Map(b.map(x=>[x.id,x])),lm=new Map(l.map(x=>[x.id,x])),rm=new Map(r.map(x=>[x.id,x]));
       // Preserve ordering changes only when the other side retained the base order.
       const order=a=>a.filter(x=>bm.has(x.id)).map(x=>x.id),bo=b.map(x=>x.id),lo=order(l),ro=order(r);
       if(!eq(lo,bo)&&!eq(ro,bo)&&!eq(lo,ro))return FAIL;
       const spine=!eq(lo,bo)?l:r,ids=[...new Set([...spine,...l,...r].map(x=>x.id))],out=[];
-      for(const id of ids){const v=scalar(bm.get(id),lm.get(id),rm.get(id));if(v===FAIL)return FAIL;if(v!==undefined)out.push(v);}return out;
+      for(const id of ids){let v=scalar(bm.get(id),lm.get(id),rm.get(id));
+        if(v===FAIL&&pages&&bm.has(id)&&lm.has(id)&&rm.has(id)){
+          const [before,left,right]=[bm,lm,rm].map(m=>m.get(id));
+          const rest=p=>{const {strokes,...other}=p;return other};
+          const body=scalar(rest(before),rest(left),rest(right));
+          const strokes=collection(before.strokes,left.strokes,right.strokes);
+          if(body!==FAIL&&strokes!==FAIL)v={...body,strokes};
+        }
+        if(v===FAIL)return FAIL;if(v!==undefined)out.push(v);}return out;
     };
     const out={};for(const key of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){
       let v;if(key==='lists'){v={};for(const kind of ['todo','shopping']){v[kind]=collection(b.lists?.[kind],l.lists?.[kind],r.lists?.[kind]);if(v[kind]===FAIL)return null;}}
-      else if(['pages','transcripts','attachments'].includes(key))v=collection(b[key],l[key],r[key]);else v=scalar(b[key],l[key],r[key]);
+      else if(['pages','transcripts','attachments'].includes(key))v=collection(b[key],l[key],r[key],key==='pages');else v=scalar(b[key],l[key],r[key]);
       if(v===FAIL)return null;if(v!==undefined)out[key]=v;
     }
     out.updatedAt=Math.max(now(),local.updatedAt||0,remote.updatedAt||0)+1;out.lastMode=local.lastMode;out.pageIndex=local.pageIndex;
@@ -871,7 +884,7 @@
   const unchangedContent=n=>!!n&&(signature(n)===synced[n.id]||syncedContent[n.id]===contentSignature(n));
   function isRequestedWelcomeConflict(n){return !!n&&n.kind!=='folder'&&Number(n.createdAt)<=1792921659000&&String(n.title||'').startsWith('最初のメモ（別端末との競合コピー）');}
   async function removeRequestedWelcomeCopies(){const removed=[];for(const n of notes.values())if(!n.deleted&&isRequestedWelcomeConflict(n)){n.deleted=true;n.updatedAt=now();removed.push(n);}if(removed.length)await dbWriteMany(removed);return removed.length;}
-  function contentKey(n){const copy=deepCopy(normalizeNote(n)||n);delete copy.updatedAt;delete copy.lastMode;delete copy.pageIndex;for(const p of copy.pages||[]){if(p.canvas){delete p.canvas.x;delete p.canvas.y;delete p.canvas.zoom;}}const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;return JSON.stringify(stable(copy));}
+  function contentKey(n){const copy=normalizeNote(n)||deepCopy(n);delete copy.updatedAt;delete copy.lastMode;delete copy.pageIndex;for(const p of copy.pages||[]){if(p.canvas){delete p.canvas.x;delete p.canvas.y;delete p.canvas.zoom;}}const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;return JSON.stringify(stable(copy));}
   function sameNoteContent(a,b){return !!a&&!!b&&contentKey(a)===contentKey(b);}
   function storeSyncProgress(){window.TTStorage.setItem('suminote_versions',JSON.stringify(versions));window.TTStorage.setItem('suminote_synced',JSON.stringify(synced));window.TTStorage.setItem('tt_synced_content_v100',JSON.stringify(syncedContent));}
   let pendingSyncIds=new Set(),syncNeedsUpdate=false;
@@ -927,18 +940,22 @@
     }
   }
   const yieldSync=()=>new Promise(resolve=>setTimeout(resolve,0));
+  const checkedNotes=new WeakMap();
   async function scanPendingSync(paused){
     let i=0,lastYield=now();
     for(const n of notes.values()){
       if(++i%8===0||now()-lastYield>=6){await yieldSync();lastYield=now();}
       if(paused())throw Error('筆記を優先しています');
       const id=n.id;
+      const key=[n.updatedAt,versions[id],synced[id],syncedContent[id]].join('/');
+      if(!pendingSyncIds.has(id)&&!dirtyNotes.has(id)&&checkedNotes.get(n)===key)continue;
       if(synced[id]&&signature(n)===synced[id]){
         if(!n.deleted&&!syncedContent[id])syncedContent[id]=contentSignature(n);
         rememberCloudDate(n,versions[id]);
         pendingSyncIds.delete(id);
       }else if(pristineStarter(n)||(syncedContent[id]&&syncedContent[id]===contentSignature(n)))pendingSyncIds.delete(id);
       else pendingSyncIds.add(id);
+      if(!pendingSyncIds.has(id))checkedNotes.set(n,key);
     }
     for(const id of pendingSyncIds)if(!notes.has(id))pendingSyncIds.delete(id);
   }
@@ -969,6 +986,14 @@
   }
   function syncCounts(){const live=[...notes.values()].filter(n=>!n.deleted&&n.kind!=='folder'),count=live.length,localOnly=live.filter(n=>pristineStarter(n)&&!versions[n.id]).length,pending=new Set([...pendingSyncIds,...dirtyNotes,...(typeof viewState!=='undefined'?viewState?.pendingIds()||[]:[])]).size;return {count,pending,localOnly,text:'端末 '+count+'件'+(localOnly?'（初期メモ'+localOnly+'件は端末のみ）':'')+' ／ クラウド '+(cloudNoteCount===null?'確認中':cloudNoteCount+'件')+' ／ 送信待ち '+pending+'件'};}
   async function syncCloud(){
+    if(!navigator.locks?.request)return runSync();
+    if(syncBusy)return;
+    return navigator.locks.request('ttnotes2-drive-sync',{ifAvailable:true},lock=>{
+      if(lock)return runSync();
+      requestSync(2200+Math.random()*1200);
+    }).catch(err=>{console.warn('同期を再試行します',err);requestSync(5000)});
+  }
+  async function runSync(){
     if(syncNeedsUpdate||syncConnecting)return; if(!window.TTDrive?.connected()){setSyncStatus('端末保存 · Google Drive未接続','pending');return;}
     const inkIdleDelay=manualSync?1800:8000;
     const penBusy=()=>drawing||now()-lastInkAt<inkIdleDelay;
@@ -979,14 +1004,14 @@
     viewState?.flush();syncBusy=true;updateSyncButton();syncAbort=new AbortController();let timedOut=false,retryDelay=50;let syncTimeout;const arm=(ms=30000)=>{clearTimeout(syncTimeout);syncTimeout=setTimeout(()=>{timedOut=true;syncAbort?.abort();},ms);};const paused=()=>syncAbort?.signal.aborted||pinchControl?.active()||(window.TTRowEdit?.active()||window.TTTextSelection?.active())||panStart||penBusy()||editingObjects();let listChanged=false;setSyncStatus('同期中…','pending');let retry=false;
     try{
       await flushChanges();
-      if(!cleanupComplete){arm();const response=await fetch('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},signal:syncAbort.signal,body:JSON.stringify({action:'cleanup-welcome-conflicts',syncVersion:4})});if(response.status===401)throw Error('同期には再ログインが必要です');if(response.status===426){syncNeedsUpdate=true;throw Error('この端末のアプリを更新して同期してください');}if(!response.ok)throw Error('競合メモの整理を再試行します（HTTP '+response.status+'）');const result=await response.json();cleanupComplete=result.changed===0;}
+      if(!cleanupComplete){arm();const response=await (window.TTDrive?.localRequest||fetch)('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},signal:syncAbort.signal,body:JSON.stringify({action:'cleanup-welcome-conflicts',syncVersion:4})});if(response.status===401)throw Error('同期には再ログインが必要です');if(response.status===426){syncNeedsUpdate=true;throw Error('この端末のアプリを更新して同期してください');}if(!response.ok)throw Error('競合メモの整理を再試行します（HTTP '+response.status+'）');const result=await response.json();cleanupComplete=result.changed===0;}
       await removeRequestedWelcomeCopies();
       if(!pullQueue.length&&!pullCursor)await scanPendingSync(paused);
       // Compare lightweight revisions; only download changed note bodies.
       if(!pullQueue.length){
         if(!pullCursor){pullChecked=0;pullTotal=0;cycleResolved=true;}
         setSyncStatus('更新差分を確認中 · '+pullChecked+' / '+(pullTotal||'—')+'件','pending');
-        arm();const indexResponse=await fetch('/api/notes?mode=index&compact=1&fast=1&after='+encodeURIComponent(pullCursor)+'&stamp='+encodeURIComponent(notes.size&&cloudNoteCount!==null&&cloudRecentReady?indexStamp:''),{cache:'no-store',signal:syncAbort.signal});
+        arm();const indexResponse=await (window.TTDrive?.localRequest||fetch)('/api/notes?mode=index&compact=1&fast=1&after='+encodeURIComponent(pullCursor)+'&stamp='+encodeURIComponent(notes.size&&cloudNoteCount!==null&&cloudRecentReady?indexStamp:''),{cache:'no-store',signal:syncAbort.signal});
         if(!indexResponse.ok)throw Error('更新確認に失敗しました（HTTP '+indexResponse.status+'）');
         const index=await indexResponse.json();if(!Array.isArray(index.items))throw Error('両端末でアプリを再読み込みしてください');
         if(!pullCursor&&!index.unchanged){cloudRecentScan=null;scanningCloudRecent=true;}
@@ -1015,7 +1040,7 @@
       }
       receivePeak=Math.max(receivePeak,pullQueue.length);if(pullQueue.length)setSyncStatus(batchProgress('受信',receivePeak,pullQueue.length)+' · '+syncCounts().text,'pending');
       const receiving=pullQueue.slice(0,5);let batch={items:[]};
-      if(receiving.length){arm();const fetched=await fetch('/api/notes?ids='+encodeURIComponent(receiving.join(',')),{cache:'no-store',signal:syncAbort.signal});
+      if(receiving.length){arm();const fetched=await (window.TTDrive?.localRequest||fetch)('/api/notes?ids='+encodeURIComponent(receiving.join(',')),{cache:'no-store',signal:syncAbort.signal});
         if(fetched.status===401)throw Error('同期には再ログインが必要です。端末のメモは保存されています');if(!fetched.ok)throw Error('受信できませんでした（HTTP '+fetched.status+'）');
         batch=await fetched.json();if(!Array.isArray(batch.items))throw Error('同期形式が更新されました。アプリを開き直してください');}
       for(const row of batch.items){await yieldSync();if(paused())throw Error('筆記を優先しています。入力確定後に同期を再開します');const n=normalizeNote(JSON.parse(row.payload));if(!n)continue;const local=notes.get(n.id);
@@ -1054,7 +1079,7 @@
           /* Immutable Drive commit IDs are acknowledged by content, never predicted. */
           arm();
           setSyncStatus(batchProgress('送信',sendPeak,pendingSyncIds.size)+' · 残り '+pendingSyncIds.size+'件','pending');
-          const res=await fetch('/api/notes',{
+          const res=await (window.TTDrive?.localRequest||fetch)('/api/notes',{
             signal:syncAbort.signal,
             method:'POST',
             headers:{'Content-Type':'application/json'},
@@ -1095,7 +1120,9 @@
             continue;
           }
           const captured=contentSignature(local);
-          const candidate=await backgroundMerge(syncBases.get(id),local,remote);
+          let base=syncBases.get(id);if(base&&signature(base)!==synced[id])base=null;
+          if(!base){try{const saved=await window.TTDrive.base(id,versions[id]);if(saved){const normalized=normalizeNote(saved);if(normalized&&unchangedContent(normalized))base=normalized;}}catch{}}
+          const candidate=await backgroundMerge(base,local,remote);
           if(paused()||contentSignature(notes.get(id))!==captured){retry=true;continue;}
           if(candidate){
             const merged=normalizeNote(candidate);
@@ -1188,7 +1215,7 @@
     box.append(heading,controls,view,status);render();return box;
   }
   function showSyncConflicts(){let dialog=$('sync-conflict-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='sync-conflict-dialog';document.body.append(dialog);}dialog.replaceChildren();const body=document.createElement('div');body.className='dialog-body';const title=document.createElement('h2');title.textContent='どちらを最新版にするか確認';const hint=document.createElement('p');hint.textContent='双方で変更された箇所を自動統合できませんでした。端末版とサーバー版を比較し、最新版を確定してください。確定するまでは上書きしません。';body.append(title,hint);for(const [id,item] of syncConflicts){const local=notes.get(id);if(!local)continue;const displayedContent=contentKey(local);const card=document.createElement('section'),name=document.createElement('h3');name.textContent=safeTitle(local);card.append(name);const comparison=document.createElement('div');comparison.className='conflict-comparison';comparison.append(conflictPreview(local,'この端末'),conflictPreview(item.remote,'サーバー'));card.append(comparison);for(const [label,n] of [['この端末',local],['サーバー',item.remote]]){const info=document.createElement('p');info.textContent=label+'：'+(n.deleted?'削除済み':n.pages.length+'ページ・手書き '+n.pages.reduce((a,p)=>a+p.strokes.length,0)+'本')+' ／ '+formatDate(n.updatedAt);const preview=document.createElement('textarea');preview.readOnly=true;preview.value=[n.body,...n.pages.flatMap(p=>(p.texts||[]).map(t=>t.text))].join('\n').slice(0,3000);preview.setAttribute('aria-label',label+'のテキスト');card.append(info,preview);}
-      for(const [label,choice] of [['この端末版を最新版にする','local'],['サーバー版を最新版にする','remote'],['両方を別メモで残す','both']]){const b=document.createElement('button');b.className='secondary-small';b.textContent=label;b.onclick=async()=>{if(!confirm(label+'。よろしいですか？'))return;b.disabled=true;try{await flushChanges();const check=await fetch('/api/notes?ids='+encodeURIComponent(id),{cache:'no-store'});if(!check.ok)throw Error('サーバーの最新版を確認できません');const latest=(await check.json()).items?.find(x=>x.id===id);if(!latest||latest.revision!==item.revision||contentKey(notes.get(id))!==displayedContent){if(latest)syncConflicts.set(id,{remote:normalizeNote(JSON.parse(latest.payload)),revision:latest.revision});toast('比較中に更新されました。最新の内容を再確認してください');showSyncConflicts();return;}rememberSyncBase(item.remote);if(choice==='remote'){notes.set(id,item.remote);await dbWriteMany([item.remote]);synced[id]=signature(item.remote);syncedContent[id]=contentSignature(item.remote);pendingSyncIds.delete(id);}else{if(choice==='both'){const copy=deepCopy(item.remote);delete copy.voiceLink;copy.id=uid();copy.title=uniqueTitle(safeTitle(copy),'',true);notes.set(copy.id,copy);await dbWriteMany([copy]);pendingSyncIds.add(copy.id);}pendingSyncIds.add(id);}versions[id]=item.revision;storeSyncProgress();syncConflicts.delete(id);updateSyncConflicts();dialog.close();renderList();if(id===activeId){$('note-title').value=current().title;$('note-text').value=current().body;updatePageUI();renderPage();}requestSync(100);}catch(e){toast('保存できませんでした：'+e.message);b.disabled=false;}};const top=b.cloneNode(true);top.onclick=()=>b.click();top.classList.add('conflict-adopt-top');if(choice==='local')comparison.children[0].insertBefore(top,comparison.children[0].children[1]);else if(choice==='remote')comparison.children[1].insertBefore(top,comparison.children[1].children[1]);card.append(b);}body.append(card);}
+      for(const [label,choice] of [['この端末版を最新版にする','local'],['サーバー版を最新版にする','remote'],['両方を別メモで残す','both']]){const b=document.createElement('button');b.className='secondary-small';b.textContent=label;b.onclick=async()=>{if(!confirm(label+'。よろしいですか？'))return;b.disabled=true;try{await flushChanges();const check=await (window.TTDrive?.localRequest||fetch)('/api/notes?ids='+encodeURIComponent(id),{cache:'no-store'});if(!check.ok)throw Error('サーバーの最新版を確認できません');const latest=(await check.json()).items?.find(x=>x.id===id);if(!latest||latest.revision!==item.revision||contentKey(notes.get(id))!==displayedContent){if(latest)syncConflicts.set(id,{remote:normalizeNote(JSON.parse(latest.payload)),revision:latest.revision});toast('比較中に更新されました。最新の内容を再確認してください');showSyncConflicts();return;}rememberSyncBase(item.remote);if(choice==='remote'){notes.set(id,item.remote);await dbWriteMany([item.remote]);synced[id]=signature(item.remote);syncedContent[id]=contentSignature(item.remote);pendingSyncIds.delete(id);}else{if(choice==='both'){const copy=deepCopy(item.remote);delete copy.voiceLink;copy.id=uid();copy.title=uniqueTitle(safeTitle(copy),'',true);notes.set(copy.id,copy);await dbWriteMany([copy]);pendingSyncIds.add(copy.id);}pendingSyncIds.add(id);}versions[id]=item.revision;storeSyncProgress();syncConflicts.delete(id);updateSyncConflicts();dialog.close();renderList();if(id===activeId){$('note-title').value=current().title;$('note-text').value=current().body;updatePageUI();renderPage();}requestSync(100);}catch(e){toast('保存できませんでした：'+e.message);b.disabled=false;}};const top=b.cloneNode(true);top.onclick=()=>b.click();top.classList.add('conflict-adopt-top');if(choice==='local')comparison.children[0].insertBefore(top,comparison.children[0].children[1]);else if(choice==='remote')comparison.children[1].insertBefore(top,comparison.children[1].children[1]);card.append(b);}body.append(card);}
     const close=document.createElement('button');close.className='secondary-small';close.textContent='後で確認';close.onclick=()=>dialog.close();body.append(close);dialog.append(body);if(!dialog.open)dialog.showModal();}
   function requestSync(delay=1800){
     if(!autoSync&&!manualSync){clearTimeout(syncTimer);requestSync.due=0;return;}
@@ -1308,7 +1335,7 @@
     $('ocr-key-status').textContent='キーを入力すると利用できます。';
     if(navigator.onLine===false||window.SumiOffline?.localOnly)return;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-    try{const r=await fetch('/api/ocr',{cache:'no-store',redirect:'error',signal:controller.signal});if(!r.ok)throw Error('設定を確認できません');if(r.ok){const data=await r.json();cloudConfigured.ocrspace=data.ocrspace===true;cloudConfigured.gemini=data.gemini===true;$('ocr-key-status').textContent=($('gemini-key').value.trim()||$('ocrspace-key').value.trim())?'この画面にキーが入力されています（サービスでの有効性は認識実行時に確認します）。':(data.ocrspace||data.gemini)?'サーバー設定済み：'+[data.ocrspace?'OCR.space':'',data.gemini?'Gemini':''].filter(Boolean).join(' / ')+'。確認チェック後、キー入力なしで利用できます。':'APIキーは未設定です。利用するサービスのキーを入力してください。';}}
+    try{const r=await (window.TTDrive?.localRequest||fetch)('/api/ocr',{cache:'no-store',redirect:'error',signal:controller.signal});if(!r.ok)throw Error('設定を確認できません');if(r.ok){const data=await r.json();cloudConfigured.ocrspace=data.ocrspace===true;cloudConfigured.gemini=data.gemini===true;$('ocr-key-status').textContent=($('gemini-key').value.trim()||$('ocrspace-key').value.trim())?'この画面にキーが入力されています（サービスでの有効性は認識実行時に確認します）。':(data.ocrspace||data.gemini)?'サーバー設定済み：'+[data.ocrspace?'OCR.space':'',data.gemini?'Gemini':''].filter(Boolean).join(' / ')+'。確認チェック後、キー入力なしで利用できます。':'APIキーは未設定です。利用するサービスのキーを入力してください。';}}
     catch{$('ocr-key-status').textContent='サーバー設定を確認できませんでした。通信とログイン状態を確認してください。';}finally{clearTimeout(timer);}
   }
   function updateOCRProvider(){
@@ -1327,7 +1354,7 @@
     if(job!==ocrJob)return;
     const controller=ocrAbort=new AbortController();let timedOut=false;const timer=setTimeout(()=>{timedOut=true;controller.abort();},provider==='gemini'?210000:135000);
     try{
-      const response=await fetch('/api/ocr',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},cache:'no-store',redirect:'error',signal:controller.signal,body:JSON.stringify({provider,image,apiKey:$(provider+'-key').value.trim(),confirmed:$(provider+'-confirm').checked,vertical:p.canvas?.writing==='vertical'})});
+      const response=await (window.TTDrive?.localRequest||fetch)('/api/ocr',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},cache:'no-store',redirect:'error',signal:controller.signal,body:JSON.stringify({provider,image,apiKey:$(provider+'-key').value.trim(),confirmed:$(provider+'-confirm').checked,vertical:p.canvas?.writing==='vertical'})});
       if(response.ok&&response.headers.get('content-type')?.includes('application/x-ndjson'))return await readOCRStream(response);
       if(!response.headers.get('content-type')?.includes('application/json'))throw Error('ログイン状態を確認し、オンラインでアプリを開き直してください。');
       const data=await response.json();if(!response.ok)throw Error(data.error||'認識できませんでした。');return {data:{text:data.text}};
@@ -1621,7 +1648,7 @@
       const controller=summaryController=new AbortController();
       timeout=setTimeout(()=>controller.abort(),provider==='groq'?900000:190000);
       status.textContent='要約を作成中…';cancel.hidden=false;
-      const res=await fetch('/api/summarize',{
+      const res=await (window.TTDrive?.localRequest||fetch)('/api/summarize',{
         method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},
         body:JSON.stringify({provider,apiKey:key,text:source,format,confirmed:true}),
         signal:controller.signal,redirect:'error',cache:'no-store',
@@ -1749,7 +1776,7 @@
       phase=(groq?'Groq':'Gemini')+'で音声を文字起こししています。画面を開いたままお待ちください';
       const playbackDuration=$('audio-pane-'+a.id)?.querySelector('audio')?.duration;
       const durationMs=Number.isFinite(playbackDuration)&&playbackDuration>0?playbackDuration*1000:a.durationMs;
-      const res=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},body:JSON.stringify({noteId:a.noteId,assetId:a.id,apiKey:key,provider,durationMs,hints,confirmed:true}),signal:job.controller.signal,redirect:'error',cache:'no-store'});
+      const res=await (window.TTDrive?.localRequest||fetch)('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},body:JSON.stringify({noteId:a.noteId,assetId:a.id,apiKey:key,provider,durationMs,hints,confirmed:true}),signal:job.controller.signal,redirect:'error',cache:'no-store'});
       let result;
       if(res.ok&&res.headers.get('content-type')?.includes('application/x-ndjson')){
         const streamed=await readOCRStream(res,stage=>{phase=stage;message(phase);},5*1024*1024);
@@ -2844,7 +2871,7 @@
     window.visualViewport?.addEventListener('resize',()=>{if(!sheetEditing)return;requestAnimationFrame(()=>{const area=$('sheet-text-editor')?.querySelector('textarea,.body-rich');if(!area||document.activeElement!==area)return;const r=area.getBoundingClientRect(),v=window.visualViewport,bottom=v.offsetTop+v.height-32;if(r.top>bottom-64)$('editor').scrollTop+=r.top-(bottom-64);});});
     window.addEventListener('resize',resizeForViewport,{passive:true});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')requestSync(500);else flushChanges().then(()=>requestSync(0)).catch(console.error)});window.addEventListener('pagehide',()=>{flushChanges().catch(console.error)});window.addEventListener('focus',()=>requestSync(500));
     if('ResizeObserver'in window){const paperObserver=new ResizeObserver(resizeForViewport);paperObserver.observe($('paper'));paperObserver.observe($('editor'));}
-    setInterval(()=>{if(autoSync&&navigator.onLine)syncCloud()},60000);window.addEventListener('online',()=>requestSync(800));
+    setInterval(()=>{if(autoSync&&navigator.onLine&&!document.hidden&&window.TTDrive?.connected())syncCloud()},30000);window.addEventListener('online',()=>requestSync(800));
   }
   async function openLaunchShortcut(){
     const url=new URL(location.href),action=url.searchParams.get('launch');
@@ -2964,6 +2991,7 @@
       await commitPageDraft(note,draft);
     }});updateInputMode();
   }
+  const previews=new Map();
   async function startPreview(page,active){
     const strokes=(page.strokes||[]).slice(0,100).map(stroke=>{
       const points=stroke.points;
@@ -2978,13 +3006,20 @@
     if(photo)objects.push(photo);
     const texts=(page.texts||[]).filter(t=>t.text).slice(0,6).map(t=>({...t,text:t.text.slice(0,360),runs:t.runs?.slice(0,40)}));
     const preview={...page,strokes,objects,texts};
+    const key=photo||page.background?null:JSON.stringify([page.canvas,strokes,objects,texts]);
+    if(key&&previews.get(page)?.key===key)return previews.get(page).image;
     let images;
     try{if(photo||page.background)images=await M?.pageImages(preview);}catch{}
     if(!active()||(!images&&!strokes.length&&!texts.length&&!objects.some(o=>o.kind==='table')))return;
     const g=C.geometry(page.canvas),height=Math.min(g.h,g.w*.66);
     const firstY=strokes[0]?.points[0]?.[1]??objects[0]?.y??g.y;
     const y=texts.length||page.background||firstY<g.y+height?g.y:Math.max(g.y,firstY-height*.2);
-    return C.raster(preview,{x:g.x,y,w:g.w,h:height},drawStroke,images,520);
+    const image=await C.raster(preview,{x:g.x,y,w:g.w,h:height},drawStroke,images,520);
+    if(image&&active()&&!photo&&!page.background&&key.length<200000){
+      previews.set(page,{key,image});
+      if(previews.size>16)previews.delete(previews.keys().next().value);
+    }
+    return image;
   }
   function installStartScreen(sidebarActions){
     const visible=id=>{const n=notes.get(id);return !!n&&!n.deleted&&n.kind!=='folder'&&!hiddenHere.has(id);};
@@ -3374,7 +3409,7 @@
     $('sidebar').querySelector('.brand-row').after(sidebarActions);
     installStartScreen(sidebarActions);noteReference=installNoteReference(sidebarActions);installRecordingsLibrary(sidebarActions);
     try{db=await openDB()}catch(e){fallback=true;setSyncStatus('簡易保存（要バックアップ）','pending');toast('IndexedDBが利用できません。こまめにバックアップしてください。')}
-    try{const existing=await dbReadAll();for(const input of existing){const n=normalizeNote(input);if(n){migrateViewSignature(input,n);notes.set(n.id,n);if(unchangedContent(n))rememberSyncBase(n)}}storeSyncProgress();}catch(e){toast('保存済みデータを読み込めませんでした');console.error(e)}
+    try{const existing=await dbReadAll();let sliceStart=performance.now();for(const input of existing){if(performance.now()-sliceStart>12){await yieldSync();sliceStart=performance.now()}const n=normalizeNote(input);if(n){migrateViewSignature(input,n);notes.set(n.id,n);}}storeSyncProgress();}catch(e){toast('保存済みデータを読み込めませんでした');console.error(e)}
     await migrateOverflowNotes();await removeRequestedWelcomeCopies();
     let available=[...notes.values()].filter(n=>!n.deleted&&n.kind!=='folder'&&!hiddenHere.has(n.id)).sort((a,b)=>b.updatedAt-a.updatedAt);
     if(!available.length){const welcome=newNote('最初のメモ',WELCOME_TEXT);welcome.starter=true;notes.set(welcome.id,welcome);await dbWriteMany([welcome]);available=[welcome]}
@@ -3390,6 +3425,7 @@
       templates:()=>meetingMenus.templates(),importTemplates:items=>meetingMenus.importTemplates(items)});
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
+    navigator.storage?.persist?.().catch(()=>{});
     requestSync(500);
     window.addEventListener('suminote-network',()=>{if(window.SumiOffline?.localOnly)syncAbort?.abort();requestSync(10);});
 

@@ -1,5 +1,6 @@
 (()=>{
- const D=window.TTDrive,M=window.TTMigration,S=window.TTStorage;
+ async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc5');return window.TTMigration}
+ const D=window.TTDrive,S=window.TTStorage;
  const button=document.createElement('button');button.type='button';button.className='outline-btn tt-drive-open';button.textContent='Drive設定';button.title='Google Drive接続・移行・バックアップ';
  let startButton,summary,manual;
  function syncLabel(){
@@ -49,13 +50,33 @@
  q('[data-disconnect]').onclick=()=>D.disconnect();
  q('[data-refresh]').onclick=e=>action(e.target,async()=>{if(!D.connected()){await D.connect(field.value.trim());}window.dispatchEvent(new Event('tt-manual-sync'));paint();});
  q('[data-import]').onclick=()=>q('[data-file]').click();
- q('[data-file]').onchange=async e=>{const b=q('[data-import]'),p=q('[data-import-state]');b.disabled=true;try{await window.TTNotesExport?.flush();const result=await M.importAll([...e.target.files],t=>p.textContent=t);p.textContent='取り込み完了：メモ '+result.notes+'件／添付 '+result.assets+'件。';const reload=document.createElement('button');reload.textContent='再読み込みして開く';reload.onclick=()=>location.reload();p.after(reload);}catch(error){p.textContent=error.message;}finally{b.disabled=false;e.target.value='';}};
- q('[data-export]').onclick=async e=>{e.target.disabled=true;const p=q('[data-export-state]'),downloads=q('[data-downloads]');try{await M.exportAll({onProgress:t=>p.textContent=t,onPart:(blob,name)=>M.download(blob,name,downloads)});}catch(error){p.textContent=error.message;}finally{e.target.disabled=false;}};
+ q('[data-file]').onchange=async e=>{const b=q('[data-import]'),p=q('[data-import-state]');b.disabled=true;try{await window.TTNotesExport?.flush();const result=await (await migration()).importAll([...e.target.files],t=>p.textContent=t);p.textContent='取り込み完了：メモ '+result.notes+'件／添付 '+result.assets+'件。';const reload=document.createElement('button');reload.textContent='再読み込みして開く';reload.onclick=()=>location.reload();p.after(reload);}catch(error){p.textContent=error.message;}finally{b.disabled=false;e.target.value='';}};
+ q('[data-export]').onclick=async e=>{e.target.disabled=true;const p=q('[data-export-state]'),downloads=q('[data-downloads]');try{const M=await migration();await M.exportAll({onProgress:t=>p.textContent=t,onPart:(blob,name)=>M.download(blob,name,downloads)});}catch(error){p.textContent=error.message;}finally{e.target.disabled=false;}};
  q('[data-conflicts]').onclick=e=>action(e.target,async()=>{
   const list=q('[data-conflict-list]');list.textContent='確認中…';const items=await D.conflicts();list.textContent=items.length?'':'同時編集の競合はありません。';
-  for(const item of items){const card=document.createElement('article');for(const v of item.versions){const p=document.createElement('p');p.textContent=(v.note.title||'メモ')+' · '+new Date(v.date).toLocaleString();const save=document.createElement('button');save.textContent='この版のJSONを保存';save.onclick=()=>M.download(new Blob([JSON.stringify(v.note,null,2)],{type:'application/json'}),'TT_Notes_2_version_'+v.id+'.json',card).click();card.append(p,save);}const keep=document.createElement('button');keep.textContent='両方残して解決';keep.onclick=()=>action(keep,async()=>{await D.keepBoth(item.id);card.textContent='双方の保存を完了しました。同期後に一覧へ反映されます。';paint();});card.append(keep);list.append(card);}
+  for(const item of items){const card=document.createElement('article');for(const v of item.versions){const p=document.createElement('p');p.textContent=(v.note.title||'メモ')+' · '+new Date(v.date).toLocaleString();const save=document.createElement('button');save.textContent='この版のJSONを保存';save.onclick=async()=>(await migration()).download(new Blob([JSON.stringify(v.note,null,2)],{type:'application/json'}),'TT_Notes_2_version_'+v.id+'.json',card).click();card.append(p,save);}const keep=document.createElement('button');keep.textContent='両方残して解決';keep.onclick=()=>action(keep,async()=>{await D.keepBoth(item.id);card.textContent='双方の保存を完了しました。同期後に一覧へ反映されます。';paint();});card.append(keep);list.append(card);}
  });
- window.addEventListener('tt-drive-state',paint);paint();
+ const renew=document.createElement('button');
+ renew.type='button';renew.hidden=true;
+ renew.style.cssText='position:fixed;bottom:54px;right:12px;max-width:94vw;z-index:10000;background:#213a55;color:white;padding:10px;border-radius:9px';
+ document.body.append(renew);
+ let timer;
+ function remind(){
+   clearTimeout(timer);
+   const left=D.expiry()-Date.now();
+   renew.hidden=!S.getItem('drive_account')||!!S.getItem('drive_signed_out')||!navigator.onLine||window.SumiOffline?.localOnly||left>300000;
+   renew.textContent=left>15000?'同期の接続期限まで5分以内 · Googleに再接続':'端末に保存中 · Googleに再接続';
+   if(left>15000)timer=setTimeout(()=>{remind();paint()},Math.max(100,left-(left>300000?300000:15000)+20));
+ }
+ renew.onclick=async()=>{
+   renew.disabled=true;
+   try{await D.connect(S.getItem('drive_client'));window.dispatchEvent(new Event('tt-manual-sync'))}
+   catch(e){paint();if(!dialog.open)dialog.showModal();state.textContent=e.message}
+   finally{renew.disabled=false;remind()}
+ };
+ for(const event of ['online','offline','pageshow','suminote-network','tt-drive-state'])window.addEventListener(event,remind);
+ document.addEventListener('visibilitychange',remind);
+ window.addEventListener('tt-drive-state',paint);paint();remind();
  // Also reachable from the existing settings dialog and start screen sidebar.
  const settings=document.querySelector('#settings-dialog .settings-section');if(settings){const b=button.cloneNode(true);b.onclick=()=>{document.getElementById('settings-dialog')?.close();button.click();};settings.prepend(b);}
 })();

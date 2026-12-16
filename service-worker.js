@@ -1,50 +1,85 @@
-const assets=["./voice-link.js","./voice/index.html","./objects.js", "./start.js", "./editing.js", "./index.html", "./drive-ui.js", "./body-editor.js", "./recognition.js", "./lists.js", "./row-edit.js", "./table-model.js", "./meeting-catalog.js", "./drive-sync.js", "./media.js", "./import-documents.js", "./install.js", "./offline.js", "./manifest.webmanifest", "./pcm-recorder.js", "./apple-touch-icon-precomposed.png", "./favicon.svg", "./styles.css", "./meeting-presets.js", "./file-intake.js", "./view-state.js", "./drive-ui.css", "./paper-settings.js", "./wide-toolbar.js", "./body-flow.js", "./migration.js", "./photo-editor.js", "./canvas.js", "./ai-adapter.mjs", "./icon.png", "./live-transcription.js", "./text-links.js", "./text-selection.js", "./app.js", "./stylus.js", "./tt-notes-touch-v56.png", "./drive-core.js", "./apple-touch-icon.png", "./ocr-assets.json", "./colors.js", "./recordings.js", "./tables.js", "./lib/audio-parts.mjs", "./lib/ocr.mjs", "./lib/transcribe.mjs", "./lib/summary.mjs", "./ocr/worker.min.js.LICENSE.txt", "./ocr/tesseract.min.js.LICENSE.txt", "./ocr/tesseract.min.js", "./ocr/worker.min.js", "./icons/icon.svg", "./icons/tt-notes-192.png", "./icons/tt-notes-512.png", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/tt-notes-apple.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./vendor/mediabunny.mjs", "./vendor/fflate.js", "./vendor/fflate-LICENSE", "./vendor/mediabunny-LICENSE", "./ocr/lang/eng.traineddata.gz", "./ocr/lang/jpn.traineddata.gz", "./ocr/core/tesseract-core.wasm.js", "./ocr/core/tesseract-core-simd-lstm.wasm.js", "./ocr/core/tesseract-core-simd.wasm.js", "./ocr/core/LICENSE", "./ocr/core/tesseract-core-lstm.wasm.js", "./vendor/pdf/pdf.worker.min.mjs", "./vendor/pdf/pdf.min.mjs", "./vendor/pdf/LICENSE", "./vendor/pdf/standard_fonts/FoxitFixed.pfb", "./vendor/pdf/standard_fonts/LiberationSans-Italic.ttf", "./vendor/pdf/standard_fonts/FoxitSerifItalic.pfb", "./vendor/pdf/standard_fonts/LiberationSans-Regular.ttf", "./vendor/pdf/standard_fonts/FoxitSerifBold.pfb", "./vendor/pdf/standard_fonts/LiberationSans-Bold.ttf", "./vendor/pdf/standard_fonts/FoxitFixedBold.pfb", "./vendor/pdf/standard_fonts/FoxitDingbats.pfb", "./vendor/pdf/standard_fonts/FoxitSerifBoldItalic.pfb", "./vendor/pdf/standard_fonts/LICENSE_LIBERATION", "./vendor/pdf/standard_fonts/LiberationSans-BoldItalic.ttf", "./vendor/pdf/standard_fonts/FoxitFixedItalic.pfb", "./vendor/pdf/standard_fonts/FoxitSerif.pfb", "./vendor/pdf/standard_fonts/FoxitSymbol.pfb", "./vendor/pdf/standard_fonts/LICENSE_FOXIT", "./vendor/pdf/standard_fonts/FoxitFixedBoldItalic.pfb", "./vendor/pdf/cmaps/ETHK-B5-H.bcmap", "./vendor/pdf/cmaps/GBT-EUC-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF8-H.bcmap", "./vendor/pdf/cmaps/GBKp-EUC-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF8-V.bcmap", "./vendor/pdf/cmaps/KSC-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UCS2-V.bcmap", "./vendor/pdf/cmaps/KSC-Johab-H.bcmap", "./vendor/pdf/cmaps/GB-H.bcmap", "./vendor/pdf/cmaps/UniJISPro-UCS2-HW-V.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-3.bcmap", "./vendor/pdf/cmaps/UniGB-UTF8-V.bcmap", "./vendor/pdf/cmaps/NWP-V.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-4.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-5.bcmap", "./vendor/pdf/cmaps/UniKS-UCS2-H.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-5.bcmap", "./vendor/pdf/cmaps/GB-EUC-V.bcmap", "./vendor/pdf/cmaps/Katakana.bcmap", "./vendor/pdf/cmaps/Ext-RKSJ-H.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-5.bcmap", "./vendor/pdf/cmaps/GBK-EUC-V.bcmap", "./vendor/pdf/cmaps/HKdlb-B5-H.bcmap", "./vendor/pdf/cmaps/GBTpc-EUC-V.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-UCS2.bcmap", "./vendor/pdf/cmaps/ETenms-B5-H.bcmap", "./vendor/pdf/cmaps/RKSJ-V.bcmap", "./vendor/pdf/cmaps/78-V.bcmap", "./vendor/pdf/cmaps/UniJISPro-UCS2-V.bcmap", "./vendor/pdf/cmaps/78-RKSJ-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF32-H.bcmap", "./vendor/pdf/cmaps/Hiragana.bcmap", "./vendor/pdf/cmaps/UniGB-UTF32-V.bcmap", "./vendor/pdf/cmaps/HKscs-B5-V.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-0.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF16-V.bcmap", "./vendor/pdf/cmaps/KSCpc-EUC-H.bcmap", "./vendor/pdf/cmaps/GBT-H.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-0.bcmap", "./vendor/pdf/cmaps/Add-RKSJ-H.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-3.bcmap", "./vendor/pdf/cmaps/HKgccs-B5-V.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-4.bcmap", "./vendor/pdf/cmaps/ETenms-B5-V.bcmap", "./vendor/pdf/cmaps/HKscs-B5-H.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-1.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF16-V.bcmap", "./vendor/pdf/cmaps/90msp-RKSJ-H.bcmap", "./vendor/pdf/cmaps/KSC-EUC-V.bcmap", "./vendor/pdf/cmaps/78-RKSJ-V.bcmap", "./vendor/pdf/cmaps/HKm471-B5-V.bcmap", "./vendor/pdf/cmaps/UniCNS-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniGB-UCS2-V.bcmap", "./vendor/pdf/cmaps/GBK-EUC-H.bcmap", "./vendor/pdf/cmaps/RKSJ-H.bcmap", "./vendor/pdf/cmaps/NWP-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF8-H.bcmap", "./vendor/pdf/cmaps/Ext-RKSJ-V.bcmap", "./vendor/pdf/cmaps/83pv-RKSJ-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniJISX02132004-UTF32-H.bcmap", "./vendor/pdf/cmaps/EUC-V.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-H.bcmap", "./vendor/pdf/cmaps/78-EUC-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF16-V.bcmap", "./vendor/pdf/cmaps/B5-V.bcmap", "./vendor/pdf/cmaps/HKdla-B5-V.bcmap", "./vendor/pdf/cmaps/KSC-V.bcmap", "./vendor/pdf/cmaps/UniJISX02132004-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniKS-UCS2-V.bcmap", "./vendor/pdf/cmaps/GBT-EUC-H.bcmap", "./vendor/pdf/cmaps/ETen-B5-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF8-H.bcmap", "./vendor/pdf/cmaps/V.bcmap", "./vendor/pdf/cmaps/UniGB-UTF32-H.bcmap", "./vendor/pdf/cmaps/HKdlb-B5-V.bcmap", "./vendor/pdf/cmaps/B5pc-H.bcmap", "./vendor/pdf/cmaps/90ms-RKSJ-H.bcmap", "./vendor/pdf/cmaps/HKgccs-B5-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF32-H.bcmap", "./vendor/pdf/cmaps/Roman.bcmap", "./vendor/pdf/cmaps/GBK2K-V.bcmap", "./vendor/pdf/cmaps/UniJISX0213-UTF32-V.bcmap", "./vendor/pdf/cmaps/EUC-H.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-HW-H.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-6.bcmap", "./vendor/pdf/cmaps/Add-H.bcmap", "./vendor/pdf/cmaps/UniGB-UTF8-H.bcmap", "./vendor/pdf/cmaps/GBpc-EUC-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF32-V.bcmap", "./vendor/pdf/cmaps/B5pc-V.bcmap", "./vendor/pdf/cmaps/Ext-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF16-H.bcmap", "./vendor/pdf/cmaps/78-EUC-H.bcmap", "./vendor/pdf/cmaps/GBpc-EUC-V.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-2.bcmap", "./vendor/pdf/cmaps/UniJISPro-UTF8-V.bcmap", "./vendor/pdf/cmaps/ETHK-B5-V.bcmap", "./vendor/pdf/cmaps/UniGB-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF8-H.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-0.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-V.bcmap", "./vendor/pdf/cmaps/Hankaku.bcmap", "./vendor/pdf/cmaps/CNS1-H.bcmap", "./vendor/pdf/cmaps/UniGB-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF8-V.bcmap", "./vendor/pdf/cmaps/ETen-B5-H.bcmap", "./vendor/pdf/cmaps/CNS2-V.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF16-H.bcmap", "./vendor/pdf/cmaps/78ms-RKSJ-V.bcmap", "./vendor/pdf/cmaps/HKm314-B5-H.bcmap", "./vendor/pdf/cmaps/WP-Symbol.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF32-V.bcmap", "./vendor/pdf/cmaps/Add-V.bcmap", "./vendor/pdf/cmaps/HKdla-B5-H.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-3.bcmap", "./vendor/pdf/cmaps/Ext-H.bcmap", "./vendor/pdf/cmaps/CNS2-H.bcmap", "./vendor/pdf/cmaps/H.bcmap", "./vendor/pdf/cmaps/CNS-EUC-H.bcmap", "./vendor/pdf/cmaps/78-H.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-2.bcmap", "./vendor/pdf/cmaps/KSC-Johab-V.bcmap", "./vendor/pdf/cmaps/90pv-RKSJ-H.bcmap", "./vendor/pdf/cmaps/UniJISX0213-UTF32-H.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-2.bcmap", "./vendor/pdf/cmaps/GBTpc-EUC-H.bcmap", "./vendor/pdf/cmaps/GBK2K-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-HW-H.bcmap", "./vendor/pdf/cmaps/CNS-EUC-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-V.bcmap", "./vendor/pdf/cmaps/GB-V.bcmap", "./vendor/pdf/cmaps/LICENSE", "./vendor/pdf/cmaps/GBT-V.bcmap", "./vendor/pdf/cmaps/CNS1-V.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF16-H.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-4.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF8-V.bcmap", "./vendor/pdf/cmaps/HKm314-B5-V.bcmap", "./vendor/pdf/cmaps/Add-RKSJ-V.bcmap", "./vendor/pdf/cmaps/78ms-RKSJ-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF16-H.bcmap", "./vendor/pdf/cmaps/90ms-RKSJ-V.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-1.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-1.bcmap", "./vendor/pdf/cmaps/90msp-RKSJ-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF8-V.bcmap", "./vendor/pdf/cmaps/GB-EUC-H.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-1.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-HW-V.bcmap", "./vendor/pdf/cmaps/KSCpc-EUC-V.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-2.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-HW-V.bcmap", "./vendor/pdf/cmaps/KSC-EUC-H.bcmap", "./vendor/pdf/cmaps/GBKp-EUC-V.bcmap", "./vendor/pdf/cmaps/UniGB-UCS2-H.bcmap", "./vendor/pdf/cmaps/B5-H.bcmap", "./vendor/pdf/cmaps/HKm471-B5-H.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-6.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-0.bcmap", "./vendor/pdf/cmaps/90pv-RKSJ-V.bcmap", "./vendor/pdf/wasm/LICENSE_PDFJS_JBIG2", "./vendor/pdf/wasm/quickjs-eval.wasm", "./vendor/pdf/wasm/quickjs-eval.js", "./vendor/pdf/wasm/LICENSE_QCMS", "./vendor/pdf/wasm/LICENSE_PDFJS_OPENJPEG", "./vendor/pdf/wasm/qcms_bg.wasm", "./vendor/pdf/wasm/jbig2_nowasm_fallback.js", "./vendor/pdf/wasm/LICENSE_PDFJS_QCMS", "./vendor/pdf/wasm/openjpeg_nowasm_fallback.js", "./vendor/pdf/wasm/jbig2.wasm", "./vendor/pdf/wasm/LICENSE_OPENJPEG", "./vendor/pdf/wasm/openjpeg.wasm", "./vendor/pdf/wasm/LICENSE_JBIG2"];
-const base=self.registration.scope,cacheName='ttnotes2-rc4-'+base,absolute=p=>new URL(p,base).href;
-self.oninstall=e=>e.waitUntil(self.skipWaiting());
-self.onmessage=e=>{const port=e.ports[0];if(!port)return;e.waitUntil((async()=>{
- try{
- const cache=await caches.open(cacheName),flag=absolute('./__only');
- if(e.data.type==='LOCAL_ONLY')await cache.put(flag,new Response(String(e.data.value)));
- const localOnly=(await (await cache.match(flag))?.text())==='true';
- if(e.data.type==='PREPARE'){
- if(localOnly)throw Error('通信停止中です');
- let progress=0;
- for(let i=0;i<assets.length;i+=6)await Promise.all(assets.slice(i,i+6).map(async p=>{
- const url=absolute(p);if(!await cache.match(url))await cache.add(url);
- port.postMessage({progress:++progress,total:assets.length,file:p})}));
+const build='rc5',assets=["./ai-adapter.mjs", "./app.js", "./apple-touch-icon-precomposed.png", "./apple-touch-icon.png", "./body-editor.js", "./body-flow.js", "./canvas.js", "./colors.js", "./drive-core.js", "./drive-sync.js", "./drive-ui.css", "./drive-ui.js", "./editing.js", "./favicon.svg", "./file-intake.js", "./icon.png", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png", "./import-documents.js", "./index.html", "./install.js", "./lib/audio-parts.mjs", "./lib/ocr.mjs", "./lib/summary.mjs", "./lib/transcribe.mjs", "./lists.js", "./live-transcription.js", "./manifest.webmanifest", "./media.js", "./meeting-catalog.js", "./meeting-presets.js", "./migration.js", "./objects.js", "./ocr/core/tesseract-core-lstm.wasm.js", "./ocr/core/tesseract-core-simd-lstm.wasm.js", "./ocr/core/tesseract-core-simd.wasm.js", "./ocr/core/tesseract-core.wasm.js", "./ocr/lang/eng.traineddata.gz", "./ocr/lang/jpn.traineddata.gz", "./ocr/tesseract.min.js", "./ocr/worker.min.js", "./ocr-assets.json", "./offline.html", "./offline.js", "./paper-settings.js", "./pcm-recorder.js", "./photo-editor.js", "./recognition.js", "./recordings.js", "./row-edit.js", "./start.js", "./styles.css", "./stylus.js", "./table-model.js", "./tables.js", "./text-links.js", "./text-selection.js", "./vendor/fflate.js", "./vendor/mediabunny.mjs", "./vendor/pdf/cmaps/78-EUC-H.bcmap", "./vendor/pdf/cmaps/78-EUC-V.bcmap", "./vendor/pdf/cmaps/78-H.bcmap", "./vendor/pdf/cmaps/78-RKSJ-H.bcmap", "./vendor/pdf/cmaps/78-RKSJ-V.bcmap", "./vendor/pdf/cmaps/78-V.bcmap", "./vendor/pdf/cmaps/78ms-RKSJ-H.bcmap", "./vendor/pdf/cmaps/78ms-RKSJ-V.bcmap", "./vendor/pdf/cmaps/83pv-RKSJ-H.bcmap", "./vendor/pdf/cmaps/90ms-RKSJ-H.bcmap", "./vendor/pdf/cmaps/90ms-RKSJ-V.bcmap", "./vendor/pdf/cmaps/90msp-RKSJ-H.bcmap", "./vendor/pdf/cmaps/90msp-RKSJ-V.bcmap", "./vendor/pdf/cmaps/90pv-RKSJ-H.bcmap", "./vendor/pdf/cmaps/90pv-RKSJ-V.bcmap", "./vendor/pdf/cmaps/Add-H.bcmap", "./vendor/pdf/cmaps/Add-RKSJ-H.bcmap", "./vendor/pdf/cmaps/Add-RKSJ-V.bcmap", "./vendor/pdf/cmaps/Add-V.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-0.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-1.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-2.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-3.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-4.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-5.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-6.bcmap", "./vendor/pdf/cmaps/Adobe-CNS1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-0.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-1.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-2.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-3.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-4.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-5.bcmap", "./vendor/pdf/cmaps/Adobe-GB1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-0.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-1.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-2.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-3.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-4.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-5.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-6.bcmap", "./vendor/pdf/cmaps/Adobe-Japan1-UCS2.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-0.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-1.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-2.bcmap", "./vendor/pdf/cmaps/Adobe-Korea1-UCS2.bcmap", "./vendor/pdf/cmaps/B5-H.bcmap", "./vendor/pdf/cmaps/B5-V.bcmap", "./vendor/pdf/cmaps/B5pc-H.bcmap", "./vendor/pdf/cmaps/B5pc-V.bcmap", "./vendor/pdf/cmaps/CNS-EUC-H.bcmap", "./vendor/pdf/cmaps/CNS-EUC-V.bcmap", "./vendor/pdf/cmaps/CNS1-H.bcmap", "./vendor/pdf/cmaps/CNS1-V.bcmap", "./vendor/pdf/cmaps/CNS2-H.bcmap", "./vendor/pdf/cmaps/CNS2-V.bcmap", "./vendor/pdf/cmaps/ETHK-B5-H.bcmap", "./vendor/pdf/cmaps/ETHK-B5-V.bcmap", "./vendor/pdf/cmaps/ETen-B5-H.bcmap", "./vendor/pdf/cmaps/ETen-B5-V.bcmap", "./vendor/pdf/cmaps/ETenms-B5-H.bcmap", "./vendor/pdf/cmaps/ETenms-B5-V.bcmap", "./vendor/pdf/cmaps/EUC-H.bcmap", "./vendor/pdf/cmaps/EUC-V.bcmap", "./vendor/pdf/cmaps/Ext-H.bcmap", "./vendor/pdf/cmaps/Ext-RKSJ-H.bcmap", "./vendor/pdf/cmaps/Ext-RKSJ-V.bcmap", "./vendor/pdf/cmaps/Ext-V.bcmap", "./vendor/pdf/cmaps/GB-EUC-H.bcmap", "./vendor/pdf/cmaps/GB-EUC-V.bcmap", "./vendor/pdf/cmaps/GB-H.bcmap", "./vendor/pdf/cmaps/GB-V.bcmap", "./vendor/pdf/cmaps/GBK-EUC-H.bcmap", "./vendor/pdf/cmaps/GBK-EUC-V.bcmap", "./vendor/pdf/cmaps/GBK2K-H.bcmap", "./vendor/pdf/cmaps/GBK2K-V.bcmap", "./vendor/pdf/cmaps/GBKp-EUC-H.bcmap", "./vendor/pdf/cmaps/GBKp-EUC-V.bcmap", "./vendor/pdf/cmaps/GBT-EUC-H.bcmap", "./vendor/pdf/cmaps/GBT-EUC-V.bcmap", "./vendor/pdf/cmaps/GBT-H.bcmap", "./vendor/pdf/cmaps/GBT-V.bcmap", "./vendor/pdf/cmaps/GBTpc-EUC-H.bcmap", "./vendor/pdf/cmaps/GBTpc-EUC-V.bcmap", "./vendor/pdf/cmaps/GBpc-EUC-H.bcmap", "./vendor/pdf/cmaps/GBpc-EUC-V.bcmap", "./vendor/pdf/cmaps/H.bcmap", "./vendor/pdf/cmaps/HKdla-B5-H.bcmap", "./vendor/pdf/cmaps/HKdla-B5-V.bcmap", "./vendor/pdf/cmaps/HKdlb-B5-H.bcmap", "./vendor/pdf/cmaps/HKdlb-B5-V.bcmap", "./vendor/pdf/cmaps/HKgccs-B5-H.bcmap", "./vendor/pdf/cmaps/HKgccs-B5-V.bcmap", "./vendor/pdf/cmaps/HKm314-B5-H.bcmap", "./vendor/pdf/cmaps/HKm314-B5-V.bcmap", "./vendor/pdf/cmaps/HKm471-B5-H.bcmap", "./vendor/pdf/cmaps/HKm471-B5-V.bcmap", "./vendor/pdf/cmaps/HKscs-B5-H.bcmap", "./vendor/pdf/cmaps/HKscs-B5-V.bcmap", "./vendor/pdf/cmaps/Hankaku.bcmap", "./vendor/pdf/cmaps/Hiragana.bcmap", "./vendor/pdf/cmaps/KSC-EUC-H.bcmap", "./vendor/pdf/cmaps/KSC-EUC-V.bcmap", "./vendor/pdf/cmaps/KSC-H.bcmap", "./vendor/pdf/cmaps/KSC-Johab-H.bcmap", "./vendor/pdf/cmaps/KSC-Johab-V.bcmap", "./vendor/pdf/cmaps/KSC-V.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-H.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-HW-H.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-HW-V.bcmap", "./vendor/pdf/cmaps/KSCms-UHC-V.bcmap", "./vendor/pdf/cmaps/KSCpc-EUC-H.bcmap", "./vendor/pdf/cmaps/KSCpc-EUC-V.bcmap", "./vendor/pdf/cmaps/Katakana.bcmap", "./vendor/pdf/cmaps/NWP-H.bcmap", "./vendor/pdf/cmaps/NWP-V.bcmap", "./vendor/pdf/cmaps/RKSJ-H.bcmap", "./vendor/pdf/cmaps/RKSJ-V.bcmap", "./vendor/pdf/cmaps/Roman.bcmap", "./vendor/pdf/cmaps/UniCNS-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UCS2-V.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF8-H.bcmap", "./vendor/pdf/cmaps/UniCNS-UTF8-V.bcmap", "./vendor/pdf/cmaps/UniGB-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniGB-UCS2-V.bcmap", "./vendor/pdf/cmaps/UniGB-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniGB-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniGB-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniGB-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniGB-UTF8-H.bcmap", "./vendor/pdf/cmaps/UniGB-UTF8-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-HW-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-HW-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UCS2-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF8-H.bcmap", "./vendor/pdf/cmaps/UniJIS-UTF8-V.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF8-H.bcmap", "./vendor/pdf/cmaps/UniJIS2004-UTF8-V.bcmap", "./vendor/pdf/cmaps/UniJISPro-UCS2-HW-V.bcmap", "./vendor/pdf/cmaps/UniJISPro-UCS2-V.bcmap", "./vendor/pdf/cmaps/UniJISPro-UTF8-V.bcmap", "./vendor/pdf/cmaps/UniJISX0213-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniJISX0213-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniJISX02132004-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniJISX02132004-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniKS-UCS2-H.bcmap", "./vendor/pdf/cmaps/UniKS-UCS2-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF16-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF16-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF32-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF32-V.bcmap", "./vendor/pdf/cmaps/UniKS-UTF8-H.bcmap", "./vendor/pdf/cmaps/UniKS-UTF8-V.bcmap", "./vendor/pdf/cmaps/V.bcmap", "./vendor/pdf/cmaps/WP-Symbol.bcmap", "./vendor/pdf/pdf.min.mjs", "./vendor/pdf/pdf.worker.min.mjs", "./vendor/pdf/standard_fonts/FoxitDingbats.pfb", "./vendor/pdf/standard_fonts/FoxitFixed.pfb", "./vendor/pdf/standard_fonts/FoxitFixedBold.pfb", "./vendor/pdf/standard_fonts/FoxitFixedBoldItalic.pfb", "./vendor/pdf/standard_fonts/FoxitFixedItalic.pfb", "./vendor/pdf/standard_fonts/FoxitSerif.pfb", "./vendor/pdf/standard_fonts/FoxitSerifBold.pfb", "./vendor/pdf/standard_fonts/FoxitSerifBoldItalic.pfb", "./vendor/pdf/standard_fonts/FoxitSerifItalic.pfb", "./vendor/pdf/standard_fonts/FoxitSymbol.pfb", "./vendor/pdf/standard_fonts/LiberationSans-Bold.ttf", "./vendor/pdf/standard_fonts/LiberationSans-BoldItalic.ttf", "./vendor/pdf/standard_fonts/LiberationSans-Italic.ttf", "./vendor/pdf/standard_fonts/LiberationSans-Regular.ttf", "./vendor/pdf/wasm/jbig2.wasm", "./vendor/pdf/wasm/jbig2_nowasm_fallback.js", "./vendor/pdf/wasm/openjpeg.wasm", "./vendor/pdf/wasm/openjpeg_nowasm_fallback.js", "./vendor/pdf/wasm/qcms_bg.wasm", "./vendor/pdf/wasm/quickjs-eval.js", "./vendor/pdf/wasm/quickjs-eval.wasm", "./view-state.js", "./voice/index.html", "./voice-link.js", "./wide-toolbar.js"];
+const base=self.registration.scope,url=p=>new URL(p,base).href;
+const name='ttnotes2-'+build+'-'+base,legacy='ttnotes2-rc4-'+base,flag=url('./__only');
+const extras=p=>p.startsWith('./ocr/')||p.startsWith('./vendor/pdf/');
+const main=assets.filter(p=>!extras(p));
+const simd=()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch{return false}};
+const core='./ocr/core/tesseract-core-'+(simd()?'simd-':'')+'lstm.wasm.js';
+const ocr=assets.filter(p=>p.startsWith('./ocr/')&&(!p.includes('/core/')||p===core));
+const pdf=assets.filter(p=>p.startsWith('./vendor/pdf/'));
+const key=p=>url(p)+'?v='+build;
+async function stopped(c){return (await (await c.match(flag))?.text())==='true'}
+async function store(c,p){
+ const k=key(p);
+ if(await c.match(k))return;
+ const r=await fetch(k,{cache:'reload'});
+ if(!r.ok)throw Error(p+' HTTP '+r.status);
+ if(p==='./index.html'||p==='./body-editor.js'){
+   if(!(await r.clone().text()).includes('tt-notes-2-'+build))throw Error('版が一致しません');
  }
- const urls=new Set((await cache.keys()).map(r=>r.url)),appReady=assets.every(p=>urls.has(absolute(p)));
- port.postMessage({done:true,localOnly,appReady,ocrReady:appReady});
- }catch(err){port.postMessage({done:true,error:err.message})}
-})())};
-self.onfetch=e=>{if(e.request.method!=='GET'||!e.request.url.startsWith(base))return;
-const u=new URL(e.request.url);u.search='';if(u.href===base)u.pathname+='index.html';
-if(!assets.includes('./'+u.href.slice(base.length)))return;
-e.respondWith((async()=>{const c=await caches.open(cacheName);const hit=await c.match(u.href);
-if(hit && u.href===absolute('./body-editor.js') &&
-   (await hit.clone().text()).includes("TTBodyRelease='tt-notes-2-rc2'") &&
-   (await (await c.match(absolute('./__only')))?.text())!=='true'){
-  try {
-    const fresh=await fetch(u.href+'?v=tt-notes-2-rc4-input1',{cache:'reload'});
-    if(fresh.ok && (await fresh.clone().text()).includes("TTBodyRelease='tt-notes-2-rc4'")){
-      await c.put(u.href,fresh.clone()).catch(()=>{});
-      return fresh;
-    }
-  } catch {} // Keep the previous copy when offline and retry next load.
+ await c.put(k,r);
 }
-return hit||fetch(e.request)})())};
-// Refresh previously cached branding without resetting offline preferences.
-self.onactivate = event => event.waitUntil((async () => {
-  const cache = await caches.open(cacheName);
-  if ((await (await cache.match(absolute('./__only')))?.text()) !== 'true') {
-    const changed = assets.filter(p => /\.(png|svg)$/.test(p) ||
-      ['./index.html', './start.js', './manifest.webmanifest'].includes(p));
-    await Promise.allSettled(changed.map(async p => {
-      const url = absolute(p);
-      if (!await cache.match(url)) return;
-      const response = await fetch(url + '?v=rc4-logo3', {cache:'reload'});
-      if (response.ok) await cache.put(url, response);
-    }));
-  }
-  await self.clients.claim();
+async function prepare(c,list,port){
+ let count=0;
+ for(let i=0;i<list.length;i+=6)await Promise.all(list.slice(i,i+6).map(async p=>{
+   await store(c,p);
+   port?.postMessage({progress:++count,total:list.length,file:p});
+ }));
+}
+async function previous(){
+ const names=await caches.keys();
+ return names.filter(k=>k!==name&&k.startsWith('ttnotes2-rc')&&k.endsWith('-'+base));
+}
+self.oninstall=e=>e.waitUntil((async()=>{
+ const c=await caches.open(name);
+ const prior=(await previous()).pop();
+ const old=prior?await caches.open(prior):null;
+ const oldKey=p=>prior===legacy?url(p):url(p)+'?v='+prior.slice('ttnotes2-'.length,-base.length-1);
+ if(old&&await stopped(old))throw Error('通信停止中');
+ if(old&&await old.match(oldKey('./index.html'))){
+   await prepare(c,main);
+   for(const p of [...ocr,...pdf]){
+     const r=await old.match(oldKey(p));if(r)await c.put(key(p),r);
+   }
+ }
+ await self.skipWaiting();
 })());
+self.onactivate=e=>e.waitUntil((async()=>{
+ await self.clients.claim();
+ const c=await caches.open(name);
+ if(await c.match(key('./index.html'))&&await c.match(key('./body-editor.js'))){
+   const keys=new Set((await c.keys()).map(r=>r.url));
+   if(main.every(p=>keys.has(key(p))))for(const prior of await previous())if(!await stopped(await caches.open(prior)))await caches.delete(prior);
+ }
+})());
+self.onmessage=e=>{
+ const port=e.ports[0];if(!port)return;
+ e.waitUntil((async()=>{
+  try{
+   const c=await caches.open(name);
+   if(e.data.type==='LOCAL_ONLY')await c.put(flag,new Response(String(e.data.value)));
+   const localOnly=await stopped(c);
+   if(e.data.type==='PREPARE'){
+     if(localOnly)throw Error('通信停止中です');
+     const {ocr:wantOCR=true,pdf:wantPDF=true}=e.data.value||{};
+     await prepare(c,[...main,...(wantOCR?ocr:[]),...(wantPDF?pdf:[])],port);
+   }
+   const keys=new Set((await c.keys()).map(r=>r.url)),ready=list=>list.every(p=>keys.has(key(p)));
+   port.postMessage({done:true,localOnly,appReady:ready(main),ocrReady:ready(ocr),pdfReady:ready(pdf)});
+  }catch(err){port.postMessage({done:true,error:err.message})}
+ })());
+};
+self.onfetch=e=>{
+ const req=e.request;
+ if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('range'))return;
+ const u=new URL(req.url),p='./'+(u.pathname.slice(new URL(base).pathname.length)||'index.html');
+ if(!assets.includes(p)||u.searchParams.has('v')&&u.searchParams.get('v')!==build)return;
+ e.respondWith((async()=>{
+   const c=await caches.open(name),k=key(p),hit=await c.match(k);
+   if(hit)return hit;
+   if(await stopped(c))return Response.error();
+   const r=await fetch(req);
+   if(r.ok&&!r.redirected)try{await c.put(k,r.clone())}catch{}
+   return r;
+ })());
+};

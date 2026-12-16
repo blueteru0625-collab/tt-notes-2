@@ -94,7 +94,7 @@ window.SumiLive=(()=>{
    connection=link;link.closed=new Promise(resolve=>{link.closeDone=resolve;});
    link.deadline=setTimeout(()=>interrupt('Geminiのリアルタイム接続が時間切れになりました。'),16000);
    try{
-    const response=await fetch('/api/live-transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey:key,terms,confirmed:true}),signal:link.controller.signal,redirect:'error',cache:'no-store'});
+    const response=await (window.TTDrive?.localRequest||fetch)('/api/live-transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey:key,terms,confirmed:true}),signal:link.controller.signal,redirect:'error',cache:'no-store'});
     const data=await response.json().catch(()=>({}));
     if(connection!==link||stopping)return;
     if(!response.ok)throw Error(data.error||'Geminiの接続情報を取得できませんでした。');

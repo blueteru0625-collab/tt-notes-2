@@ -10,7 +10,7 @@ window.SumiMedia=(()=>{
  function offline(){return window.SumiOffline?.localOnly||!navigator.onLine;}
  function url(a){return '/api/files?note='+encodeURIComponent(a.noteId)+'&id='+encodeURIComponent(a.id);}
  async function storeFile(blob,name,kind,noteId){if(!blob.size)throw Error('音声・ファイルが空のため保存できません。録音の復旧を確認してください');if(blob.size>(kind==='audio'?AUDIO_LIMIT:MAX))throw Error(kind==='audio'?'音声は1ファイル128MBまでです':'資料は1ファイル32MBまでです');const a={id:uid(),noteId,name,type:blob.type||'application/octet-stream',size:blob.size,kind,createdAt:Date.now()};await put('files',{...a,blob,synced:false});return a;}
- async function file(a){const local=await get('files',a.id);if(local?.blob)return local.blob;if(offline())throw Error('このファイルは端末にありません。オンラインで「このメモを圏外用に保存」を実行してください');const r=await fetch(url(a));if(!r.ok)throw Error('ファイルを取得できません。元の端末で同期を完了してください');const blob=await r.blob();await put('files',{...a,blob,synced:true});return blob;}
+ async function file(a){const local=await get('files',a.id);if(local?.blob)return local.blob;if(offline())throw Error('このファイルは端末にありません。オンラインで「このメモを圏外用に保存」を実行してください');const r=await (window.TTDrive?.localRequest||fetch)(url(a));if(!r.ok)throw Error('ファイルを取得できません。元の端末で同期を完了してください');const blob=await r.blob();await put('files',{...a,blob,synced:true});return blob;}
  const uploads=new Map();
  async function upload(a,local,signal,onProgress=()=>{}){
   if(uploads.has(a.id)){await uploads.get(a.id);return;}
@@ -18,7 +18,7 @@ window.SumiMedia=(()=>{
    if(offline())throw Error('音声・資料の送信には通信が必要です。元のファイルは端末に残っています');
    if(!local.blob?.size)throw Error('録音データが空です。元の端末で再生または「録音を復旧」を確認してください');
    let uploadUrl;
-   async function request(target,options){const r=await fetch(target,{...options,signal,redirect:'error',cache:'no-store'});let data;try{data=await r.json();}catch{throw Error('ログイン状態を確認してアプリを開き直してください。録音は端末に残っています');}if(!r.ok)throw Error(data.error||'録音の送信に失敗しました（HTTP '+r.status+'）。元の録音は端末に保存されています。');return data;}
+   async function request(target,options){const r=await (window.TTDrive?.localRequest||fetch)(target,{...options,signal,redirect:'error',cache:'no-store'});let data;try{data=await r.json();}catch{throw Error('ログイン状態を確認してアプリを開き直してください。録音は端末に残っています');}if(!r.ok)throw Error(data.error||'録音の送信に失敗しました（HTTP '+r.status+'）。元の録音は端末に保存されています。');return data;}
    try{
     const session=await request(url(a),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',type:a.type,size:local.blob.size})});
     if(!session.uploadId||session.chunkSize!==6*1024*1024)throw Error('送信の準備に失敗しました');
@@ -33,7 +33,7 @@ window.SumiMedia=(()=>{
     }
     const result=await request(uploadUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'complete',parts})});
     if(!result.saved)throw Error('送信の完了を確認できませんでした');local.synced=true;await put('files',local);
-   }catch(e){if(uploadUrl){const cleanup=new AbortController(),timer=setTimeout(()=>cleanup.abort(),10000);try{await fetch(uploadUrl,{method:'DELETE',signal:cleanup.signal,redirect:'error'});}catch{}finally{clearTimeout(timer);}}throw e;}
+   }catch(e){if(uploadUrl){const cleanup=new AbortController(),timer=setTimeout(()=>cleanup.abort(),10000);try{await (window.TTDrive?.localRequest||fetch)(uploadUrl,{method:'DELETE',signal:cleanup.signal,redirect:'error'});}catch{}finally{clearTimeout(timer);}}throw e;}
   })();uploads.set(a.id,task);try{await task;}finally{uploads.delete(a.id);}
  }
  async function sync(n,signal,onProgress=()=>{}){for(const a of n.attachments||[]){if(signal?.aborted)throw new DOMException('中止','AbortError');const local=await get('files',a.id);if(local&&!local.synced){onProgress(a.name,0,local.blob.size);await upload(a,local,signal,(done,total)=>onProgress(a.name,done,total));}}}

@@ -9,12 +9,12 @@
  window.TTStorage=namespaced(nativeStorage);window.TTSession=namespaced(window.sessionStorage);
  const S=window.TTStorage;
  let token='',expires=0,account='',error='',refreshing=null,lastRefresh=0,meta=new Map(),readyPromise=null;
- let dbPromise,settingsTimer,settingsBusy=false;
+ let knownCursor;let dbPromise,settingsTimer,settingsBusy=false;
  function db(){return dbPromise??=new Promise((resolve,reject)=>{const r=indexedDB.open('TTNotes2Sync',1);r.onupgradeneeded=()=>{for(const name of ['kv','meta'])r.result.createObjectStore(name,{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
  async function read(store,id){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction(store).objectStore(store).get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
  async function all(store){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction(store).objectStore(store).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
  async function write(store,value){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction(store,'readwrite');t.objectStore(store).put(value);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});}
- async function saveMeta(rows,cursor,replace=false){const d=await db();await new Promise((resolve,reject)=>{const t=d.transaction(['meta','kv'],'readwrite'),s=t.objectStore('meta');if(replace)s.clear();for(const r of rows)r.removed?s.delete(r.id):s.put(r);t.objectStore('kv').put({id:'cursor',value:cursor});t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});if(replace)meta.clear();for(const r of rows)r.removed?meta.delete(r.id):meta.set(r.id,r);}
+ async function saveMeta(rows,cursor,replace=false){const d=await db();await new Promise((resolve,reject)=>{const t=d.transaction(['meta','kv'],'readwrite'),s=t.objectStore('meta');if(replace)s.clear();for(const r of rows)r.removed?s.delete(r.id):s.put(r);t.objectStore('kv').put({id:'cursor',value:cursor});t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});knownCursor=cursor;if(replace)meta.clear();for(const r of rows)r.removed?meta.delete(r.id):meta.set(r.id,r);}
  function connected(){return !!token&&expires>Date.now()+15000;}
  function notify(){window.dispatchEvent(new CustomEvent('tt-drive-state'));}
  function needsConnection(){token='';expires=0;error='Google Driveに再接続してください。編集内容は端末に保存されています。';notify();}
@@ -40,11 +40,26 @@
  function query(path,params){return API+path+'?'+new URLSearchParams(params);}
  async function sha(text){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
  async function ready(){return readyPromise??=all('meta').then(rows=>{meta=new Map(rows.map(r=>[r.id,r]));});}
+ let lastPrune=0;
+ async function prunePayloads(){
+   const drop=new Set();
+   for(const [id,rows] of noteGroups()){
+     const heads=C.heads(rows,'note',id);
+     if(heads.length!==1)continue;
+     const keep=new Set([heads[0].id,...C.parents(heads[0])]);
+     for(const r of rows)if(!keep.has(r.id))drop.add('payload:'+r.id);
+   }
+   if(!drop.size)return;
+   const database=await db(),store=database.transaction('kv','readwrite').objectStore('kv');
+   const cursor=store.openKeyCursor(IDBKeyRange.bound('payload:','payload:~'));
+   cursor.onsuccess=()=>{const c=cursor.result;if(c){if(drop.has(c.key))store.delete(c.key);c.continue();}};
+ }
  async function refresh(force=false,signal){
   await ready();if(refreshing)return refreshing;
   if(!force&&Date.now()-lastRefresh<12000)return;
   refreshing=(async()=>{
    let cursor=(await read('kv','cursor'))?.value;
+   if(cursor&&cursor!==knownCursor){meta=new Map((await all('meta')).map(r=>[r.id,r]));knownCursor=cursor;}
    if(!cursor){
     const start=await json(query('changes/startPageToken',{}),{signal});const rows=[];let page='';
     do{const result=await json(query('files',{spaces:'appDataFolder',q:"trashed = false and appProperties has { key='app' and value='ttn2' }",pageSize:'1000',fields:'nextPageToken,files('+fields+')',...(page?{pageToken:page}:{})}),{signal});rows.push(...(result.files||[]));page=result.nextPageToken||'';}while(page);
@@ -59,6 +74,7 @@
     await saveMeta(rows,cursor);if(!result.nextPageToken)break;
    }
    lastRefresh=Date.now();notify();
+   if(lastRefresh-lastPrune>86400000){lastPrune=lastRefresh;setTimeout(()=>prunePayloads().catch(()=>{}),5000);}
   })().finally(()=>{refreshing=null;});return refreshing;
  }
  async function load(row,signal){let cached=await read('kv','payload:'+row.id);if(!cached){const text=await (await api(API+'files/'+encodeURIComponent(row.id)+'?alt=media',{signal})).text();if(await sha(text)!==row.appProperties.hash)throw fail('データが破損しています');const value=JSON.parse(text);C.validateEnvelope(value,row);cached={id:'payload:'+row.id,value};await write('kv',cached);}return C.validateEnvelope(cached.value,row);}
@@ -100,15 +116,16 @@
   if(!/^[0-9]+-[\w-]+\.apps\.googleusercontent\.com$/.test(clientId))throw Error('Google OAuthのウェブアプリ用クライアントIDを入力してください');
   if(!window.google?.accounts?.oauth2)throw Error('Google認証を読み込み中です。通信を確認してもう一度接続してください');
   const pinned=S.getItem('drive_bound_client');if(pinned&&pinned!==clientId)throw Error('この保存領域は別のOAuthプロジェクトに接続済みです。既存のクライアントIDを使用してください');
-  if(window.SumiOffline?.localOnly)throw Error('設定で通信停止を解除してください');const response=await new Promise((resolve,reject)=>{const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>r.error?reject(Error('Google認証が完了しませんでした')):resolve(r),error_callback:()=>reject(Error('Google認証画面が閉じられました'))});client.requestAccessToken({prompt:''});});
+  if(window.SumiOffline?.localOnly)throw Error('設定で通信停止を解除してください');const response=await new Promise((resolve,reject)=>{const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,...(S.getItem('drive_hint')?{login_hint:S.getItem('drive_hint')}:{}),callback:r=>r.error?reject(Error('Google認証が完了しませんでした')):resolve(r),error_callback:()=>reject(Error('Google認証画面が閉じられました'))});client.requestAccessToken({prompt:''});});
   const bearer=response.access_token;
   try{
    const profile=await (await rawFetch(query('about',{fields:'user(permissionId,emailAddress)'}),{headers:{Authorization:'Bearer '+bearer}})).json();account=profile.user?.permissionId;
    if(!account)throw Error('アカウントを識別できません');const old=S.getItem('drive_account');if(old&&old!==account)throw Error('別のGoogleアカウントです。メモの混在を防ぐため、元のアカウントで接続してください');
-   token=bearer;expires=Date.now()+Number(response.expires_in)*1000;S.setItem('drive_account',account);S.setItem('drive_bound_client',clientId);S.setItem('drive_client',clientId);error='';await refresh(true);notify();window.dispatchEvent(new Event('suminote-network'));void settingsSync();return profile.user.emailAddress;
+   if(profile.user.emailAddress)S.setItem('drive_hint',profile.user.emailAddress);
+   S.removeItem('drive_signed_out');token=bearer;expires=Date.now()+Number(response.expires_in)*1000;S.setItem('drive_account',account);S.setItem('drive_bound_client',clientId);S.setItem('drive_client',clientId);error='';await refresh(true);notify();window.dispatchEvent(new Event('suminote-network'));void settingsSync();return profile.user.emailAddress;
   }catch(e){token='';expires=0;error=e.message;notify();throw e;}
  }
- function disconnect(){token='';expires=0;error='';notify();}
+ function disconnect(){S.setItem('drive_signed_out','1');S.removeItem('drive_hint');token='';expires=0;error='';notify();}
  async function assetRow(id){await refresh();return [...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==='asset'&&r.appProperties.key===id).sort((a,b)=>a.id.localeCompare(b.id))[0];}
  async function asset(id,signal){const row=await assetRow(id);if(!row)throw fail('添付がDriveにありません。元の端末の同期を完了してください',404);return (await api(API+'files/'+row.id+'?alt=media',{signal})).blob();}
  async function uploadAsset(url,options){
@@ -194,7 +211,14 @@
   }
   await refresh(false,options.signal);
   if(url.searchParams.has('ids')){
-   const items=[];for(const id of url.searchParams.get('ids').split(',')){const r=await engine.read('note',id);if(r)items.push({id,revision:r.revision,payload:JSON.stringify(r.value)});}
+   const ids=url.searchParams.get('ids').split(','),items=[];
+   for(let i=0;i<ids.length;i+=3){
+    const batch=await Promise.all(ids.slice(i,i+3).map(async id=>{
+      const r=await engine.read('note',id);
+      return r&&{id,revision:r.revision,payload:JSON.stringify(r.value)};
+    }));
+    items.push(...batch.filter(Boolean));
+   }
    return Response.json({items});
   }
   const groups=noteGroups(),keys=groups.keys();
@@ -202,13 +226,20 @@
   const stamp=await sha(JSON.stringify(items)),same=url.searchParams.get('stamp')===stamp;
   void settingsSync();return Response.json({items:same?[]:items,count:items.filter(r=>!r.deleted&&r.kind!=='folder').length,total:items.length,next:'',stamp,unchanged:same});
  }
- window.fetch=async(input,options={})=>{
+ const localRequest=async(input,options={})=>{
   const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,location.href);
-  if(url.origin!==location.origin||!url.pathname.includes('/api/'))return rawFetch(input,options);
+  if(url.origin!==location.origin||!url.pathname.startsWith('/api/'))return rawFetch(input,options);
   try{return await route(url,options);}catch(e){if(e.name==='AbortError')throw e;error=e.message;notify();return Response.json({error:e.message},{status:e.status||500});}
  };
- window.TTDrive={invalidate(){lastRefresh=0;},connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,
-  state:()=>({connected:connected(),assetCount:new Set([...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==="asset").map(r=>r.appProperties.key)).size,account,clientId:S.getItem('drive_client')||'',error,settingsReceived:S.getItem('drive_settings_received')==='1',conflicts:[...noteGroups()].filter(([id,rows])=>C.heads(rows,'note',id).length>1).map(([id])=>id)}),
+ window.TTDrive={localRequest,
+  async base(id,revision){
+   if(!revision||String(revision).includes('|'))return;
+   await ready();
+   const row=meta.get(revision);
+   if(row?.appProperties?.key!==id||row.appProperties.type!=='note')return;
+   return (await load(row)).value;
+  },invalidate(){lastRefresh=0;},connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,
+  expiry:()=>expires, state:()=>({connected:connected(),assetCount:new Set([...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==="asset").map(r=>r.appProperties.key)).size,account,clientId:S.getItem('drive_client')||'',error,settingsReceived:S.getItem('drive_settings_received')==='1',conflicts:[...noteGroups()].filter(([id,rows])=>C.heads(rows,'note',id).length>1).map(([id])=>id)}),
   async conflicts(){await refresh(true);const items=[];for(const id of this.state().conflicts){const h=C.heads([...meta.values()],'note',id);items.push({id,versions:await Promise.all(h.map(async row=>({id:row.id,date:row.createdTime,note:(await load(row)).value})))});}return items;},
   async keepBoth(id){await engine.keepBoth(id);await refresh(true);window.dispatchEvent(new Event('suminote-network'));},
   queueSettings(){for(const key of sharedKeys)if(S.getItem(key)!==null)queueSetting(key,S.getItem(key));},
@@ -216,5 +247,5 @@
  };
  window.addEventListener('online',()=>{lastRefresh=0;window.dispatchEvent(new Event('suminote-network'));});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&connected()){lastRefresh=0;window.dispatchEvent(new Event('suminote-network'));}});
- setInterval(()=>{if(connected()&&!document.hidden){lastRefresh=0;window.dispatchEvent(new Event('suminote-network'));}else notify();},60000);
+
 })();

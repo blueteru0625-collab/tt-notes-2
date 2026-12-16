@@ -24,11 +24,11 @@
    if(legacy&&navigator.onLine){
     let cursor='';const local=new Set(notes.map(n=>n.id));
     do{
-     const response=await fetch('/api/notes?mode=index&compact=1&after='+encodeURIComponent(cursor),{cache:'no-store'});
+     const response=await (window.TTDrive?.localRequest||fetch)('/api/notes?mode=index&compact=1&after='+encodeURIComponent(cursor),{cache:'no-store'});
      if(!response.ok)throw Error('旧TT_Notesに再ログインしてから書き出してください');
      const index=await response.json();if(!Array.isArray(index.items))throw Error('旧TT_Notesの一覧を確認できません');
      const missing=index.items.filter(r=>!r.deleted&&!local.has(r.id)).map(r=>r.id);
-     for(let i=0;i<missing.length;i+=5){const r=await fetch('/api/notes?ids='+encodeURIComponent(missing.slice(i,i+5).join(',')),{cache:'no-store'});if(!r.ok)throw Error('未受信メモの取得に失敗しました');const batch=await r.json();for(const row of batch.items){const n=JSON.parse(row.payload);notes.push(n);local.add(n.id);}}
+     for(let i=0;i<missing.length;i+=5){const r=await (window.TTDrive?.localRequest||fetch)('/api/notes?ids='+encodeURIComponent(missing.slice(i,i+5).join(',')),{cache:'no-store'});if(!r.ok)throw Error('未受信メモの取得に失敗しました');const batch=await r.json();for(const row of batch.items){const n=JSON.parse(row.payload);notes.push(n);local.add(n.id);}}
      cursor=index.next||'';
     }while(cursor);
    }
@@ -46,7 +46,7 @@
      onProgress('添付を取得中：'+(a.name||a.id));
      const cached=await get(files,'files',a.id);let blob=cached?.blob;
      if(!blob){
-      if(legacy){const r=await fetch('/api/files?note='+encodeURIComponent(a.noteId)+'&id='+encodeURIComponent(a.id));if(!r.ok)throw Error('添付を取得できません：'+(a.name||a.id));blob=await r.blob();}
+      if(legacy){const r=await (window.TTDrive?.localRequest||fetch)('/api/files?note='+encodeURIComponent(a.noteId)+'&id='+encodeURIComponent(a.id));if(!r.ok)throw Error('添付を取得できません：'+(a.name||a.id));blob=await r.blob();}
       else blob=await window.SumiMedia.file(a);
      }
      if(!blob?.size)throw Error('空の添付があります：'+(a.name||a.id));

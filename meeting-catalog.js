@@ -66,7 +66,7 @@ window.TTMeetingCatalog = (() => {
     return templates;
   }
 
-  function create({ changed, storage = window.TTStorage, request = (...args) => fetch(...args),
+  function create({ changed, storage = window.TTStorage, request = (...args) => (window.TTDrive?.localRequest||fetch)(...args),
                     makeId = () => crypto.randomUUID(),
                     online = () => navigator.onLine !== false && !window.SumiOffline?.localOnly } = {}) {
     const empty = { revision: 0, templates: null, applied: [] };

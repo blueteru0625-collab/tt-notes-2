@@ -33,7 +33,7 @@ window.TTViewState=(()=>{
    next.updatedAt=Math.max(Date.now(),(old?.updatedAt||0)+1);if(!write(note.id,next))return false;
    if(h.syncNote?.(note)!==false)pending.add(note.id);notify();schedule();return true;
   }
-  async function request(url,options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),options.keepalive?10000:15000);try{return await fetch(url,{credentials:'same-origin',cache:'no-store',...options,signal:controller.signal});}finally{clearTimeout(timer);}}
+  async function request(url,options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),options.keepalive?10000:15000);try{return await (window.TTDrive?.localRequest||fetch)(url,{credentials:'same-origin',cache:'no-store',...options,signal:controller.signal});}finally{clearTimeout(timer);}}
   function flush(keepalive=false){
    if(flushing)return flushing;if(!enabled()||!pending.size)return Promise.resolve();clearTimeout(pushTimer);
    flushing=(async()=>{try{for(const id of [...pending]){if(h.deleted?.(id)){pending.delete(id);continue;}const view=read(id);if(!view){pending.delete(id);continue;}
