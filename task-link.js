@@ -164,6 +164,91 @@ function googleView(root,rows,names,refresh){
  group(done,'完了済み',true);
  group(local,'メモのみ',true);
 }
+const sessions=new Map();
+const autoKey=id=>'googleAuto:'+id;
+const eligible=x=>!x.noCheck&&!x.handwriting&&x.text?.trim();
+export function pending(items,links,ignored){
+ return items.filter(x=>eligible(x)&&(links[x.id]?!same(x,links[x.id]):!ignored.has(x.id)));
+}
+export async function flushGoogle(s){
+ const {api,key,listId,ignored}=s;
+ const get=()=>s.note()?.lists?.todo||[];
+ const read=()=>Object.assign(Object.create(null),JSON.parse(TTStorage.getItem(key)||'{}'));
+ const links=read(),todo=pending(get(),links,ignored).map(x=>({id:x.id,...value(x)}));
+ if(!todo.length)return 0;
+ const remote=await api.read(listId);
+ const reserved=new Set(remote.map(x=>x.text));
+ let held=0;
+ for(const t of todo){
+  if(!s.live())break;
+  const current=get(),now=current.find(x=>x.id===t.id);
+  if(!now||!eligible(now)||!same(now,t))continue;
+  const last=links[t.id],prev=last&&remote.find(x=>x.id===last.id);
+  if(last&&prev&&same(prev,t)){
+   links[t.id]={id:prev.id,...value(t)};
+  }else{
+   if(last?(!prev||!same(prev,last)||!prev.etag):(reserved.has(t.text)||current.filter(x=>eligible(x)&&x.text.trim()===t.text).length!==1)){
+    held++;continue;
+   }
+   if(t.text.length>1024){held++;continue}
+   const id=await api.send(listId,value(t),prev);
+   reserved.add(t.text);
+   links[t.id]={id,...value(t)};
+  }
+  TTStorage.setItem(key,JSON.stringify(links));
+ }
+ return held;
+}
+export function displayAuto(h){
+ const id=h.current()?.id,b=document.getElementById('task-link-button');
+ if(!b||!id)return;
+ const s=sessions.get(id);
+ const msg=s?.msg||(TTStorage.getItem(autoKey(id))?'要再接続':'');
+ b.textContent='ToDo連携'+(msg?' · '+msg:'');
+ b.title=s?s.name+' '+msg:'Google Tasks / Microsoft To Do';
+}
+function stopAuto(id){
+ const s=sessions.get(id);
+ if(s){clearTimeout(s.timer);sessions.delete(id)}
+}
+function runAuto(h,cfg,api){
+ const {noteId,client,listId,name}=cfg;
+ stopAuto(noteId);
+ const s={api,listId,name,key:'tasklinks:'+JSON.stringify([noteId,'g',client,listId]),ignored:new Set(cfg.skip),
+  note:()=>h.allNotes().find(x=>x.id===noteId&&!x.deleted),
+  live:()=>sessions.get(noteId)===s&&!document.getElementById('task-link-dialog')&&!offline()&&TTStorage.getItem(autoKey(noteId))===JSON.stringify(cfg)};
+ sessions.set(noteId,s);
+ function show(msg){s.msg=msg;displayAuto(h)}
+ function later(ms){clearTimeout(s.timer);if(sessions.get(noteId)===s)s.timer=setTimeout(tick,ms)}
+ async function tick(){
+  if(s.running)return;
+  if(!s.live()||s.composing){
+   if(offline())show('通信待ち');
+   if(!TTStorage.getItem(autoKey(noteId))||TTStorage.getItem(autoKey(noteId))!==JSON.stringify(cfg)){stopAuto(noteId);displayAuto(h);return}
+   later(5000);return;
+  }
+  s.running=true;s.dirty=false;
+  try{
+   const go=()=>s.live()?flushGoogle(s):0;
+   const held=navigator.locks?.request?await navigator.locks.request('ttnotes2-task-link',go):await go();
+   s.error='';show(held?'要確認 '+held:'自動ON');
+  }catch(e){
+   if(e.message.includes('再接続')){stopAuto(noteId);displayAuto(h);h.notify('Google Tasksに再接続してください。');return}
+   show('送信待ち');s.error=e.message;later(60000);
+  }finally{s.running=false;if(s.dirty)later(5000)}
+ }
+ s.schedule=()=>{s.dirty=true;show('送信待ち');later(5000)};
+ show('自動ON');later(500);
+}
+if(typeof globalThis.addEventListener==='function'){
+ window.addEventListener('online',()=>sessions.forEach(s=>s.schedule()));
+ window.addEventListener('tt-todo-save',e=>sessions.get(e.detail)?.schedule());
+ for(const type of ['compositionstart','compositionend'])window.addEventListener(type,e=>{
+  if(e.target.matches?.('.todo-paper-text'))for(const s of sessions.values()){
+   s.composing=type==='compositionstart';if(!s.composing)s.schedule();
+  }
+ },true);
+}
 export function open(h){
  const noteId=h.current()?.id;
  if(!noteId||window.TTLists.listKind(h.current())!=='todo')throw Error('ToDoを開いてください。');
@@ -210,17 +295,41 @@ export function open(h){
  const pick=add(dialog,'div',null,{className:'flex',hidden:true});
  const list=add(pick,'select',null,{ariaLabel:'連携先リスト'});list.style.flex='1';list.style.minWidth='0';
  const check=add(pick,'button','変更を比較');
+ const auto=add(dialog,'div');
+ function autoUI(){
+  auto.replaceChildren();
+  if(service.value!=='g')return;
+  const cfg=JSON.parse(TTStorage.getItem(autoKey(noteId))||'null');
+  const active=sessions.get(noteId);
+  if(cfg){
+   add(auto,'p','Google自動送信先　'+cfg.name+' ／ '+(active?.msg||'再接続後に再開してください。')+(active?.error?' '+active.error:''));
+   add(auto,'button','自動送信をオフ', {onclick:()=>{
+    stopAuto(noteId);TTStorage.removeItem(autoKey(noteId));displayAuto(h);autoUI();
+   }});
+  }
+  if(pick.hidden||!list.value)return;
+  const name=list.selectedOptions[0].text;
+  const resume=cfg&&cfg.client===client&&cfg.listId===list.value;
+  add(auto,'p','この端末でアプリを開いている間、新規ToDoと連携済みの項目名・期限・完了状態をGoogleへ自動送信します。削除は連動しません。Googleからの取込は手動です。再起動・認証切れの後は再接続して再開してください。');
+  add(auto,'button',resume?'自動送信を再開':'Googleへ自動送信をオン',{onclick:()=>{
+   const note=h.current();
+   if(note?.id!==noteId||!api||!confirm('「'+note.title+'」からGoogle「'+name+'」へ自動送信しますか？'+(resume?'未送信の変更も送信します。':'既存の未連携項目は対象外です。')))return;
+   const settings=resume?cfg:{noteId,listId:list.value,name,client,skip:note.lists.todo.filter(eligible).map(x=>x.id)};
+   TTStorage.setItem(autoKey(noteId),JSON.stringify(settings));runAuto(h,settings,api);dialog.close();
+  }});
+ }
+ autoUI();
  const results=add(dialog,'div');
  const footer=add(dialog,'div',null,{className:'bottom'});
  const status=add(footer,'p','サービスを選んで接続してください。',{role:'status'});
  const apply=add(footer,'button','選んだ変更を反映',{className:'go',hidden:true});
  let api,rows=[],snapshot,links,key,busy=false,client;
  function clear(){results.replaceChildren();apply.hidden=true;rows=[]}
- service.onchange=()=>{api=null;clear();pick.hidden=true;msid.hidden=service.value!=='m';status.textContent='接続してください。'};
- list.onchange=()=>{clear();status.textContent='「変更を比較」を押してください。'};
+ service.onchange=()=>{api=null;clear();pick.hidden=true;msid.hidden=service.value!=='m';autoUI();status.textContent='接続してください。'};
+ list.onchange=()=>{clear();autoUI();status.textContent='「変更を比較」を押してください。'};
  msid.oninput=()=>{api=null;clear();pick.hidden=true};
  dialog.oncancel=e=>{if(busy)e.preventDefault()};
- dialog.onclose=()=>{api=null;dialog.remove()};
+ dialog.onclose=()=>{api=null;dialog.remove();sessions.get(noteId)?.schedule()};
  function action(fn){return async()=>{
   if(busy)return;
   const fields=[...dialog.querySelectorAll('input,button,select')].filter(x=>!x.disabled);
@@ -233,14 +342,17 @@ export function open(h){
   finally{busy=false;fields.forEach(x=>x.disabled=false)}
  }}
  connect.onclick=action(async()=>{
-  clear();pick.hidden=true;status.textContent='認証中…';
+  clear();pick.hidden=true;autoUI();status.textContent='認証中…';
   const ms=service.value==='m';
   client=ms?msid.value.trim():TTDrive.state().clientId;
   api=adapter(ms,await (ms?msLogin(client):googleLogin(client)));
   if(ms)TTStorage.setItem('ms_tasks_client',client);
   const choices=await api.lists();list.replaceChildren();
   for(const x of choices)add(list,'option',x.name,{value:x.id});
-  pick.hidden=!choices.length;status.textContent=choices.length?'対象リストを確認して比較してください。':'連携先にリストを作成してください。';
+  pick.hidden=!choices.length;
+  const saved=JSON.parse(TTStorage.getItem(autoKey(noteId))||'null');
+  if(!ms&&saved&&choices.some(x=>x.id===saved.listId))list.value=saved.listId;
+  autoUI();status.textContent=choices.length?'対象リストを確認して比較してください。':'連携先にリストを作成してください。';
  });
  function validate(){
   if(h.current()!==snapshot.note||snapshot.note.updatedAt!==snapshot.stamp||JSON.stringify(snapshot.note.lists.todo)!==snapshot.json)throw Error('メモが変更されました。');

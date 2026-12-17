@@ -316,14 +316,17 @@ function init(h){
    for(const [key,label] of [['color','文字色'],['highlight','背景色']]){const group=el('label',label),field=el('input');field.type='color';field.id='list-text-'+key;field.setAttribute('aria-label',label);field.onchange=()=>format(key,field.value);group.append(field);formatBar.append(group);if(key==='highlight')formatBar.append(button('背景解除',()=>format('highlight','')));}
    for(const [key,label,name] of [['bold','B','太字'],['italic','I','斜体'],['underline','U','下線']]){const b=button(label,()=>format(key,b.getAttribute('aria-pressed')!=='true'));b.id='list-text-'+key;b.className='text-format '+key;b.setAttribute('aria-label',name);formatBar.append(b);}
    const normal=button('通常ﾍﾟｰｼﾞ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('ToDo連携',async()=>{
-     try{const tasks=await import('./task-link.js?v=rc7');tasks.open(h)}
+     try{const tasks=await import('./task-link.js?v=rc8');tasks.open(h)}
      catch(e){h.notify('ToDo連携を開けません。'+e.message)}
    });
    sync.id='task-link-button';formatBar.append(normal,sync);$('input-dock')?.append(formatBar);
   }
   formatBar.hidden=!canEdit();if(!canEdit())return;
   const parent=globalThis.TTWideToolbar?.active()?$('wide-mode-tools'):$('input-dock');if(parent&&formatBar.parentElement!==parent)parent.append(formatBar);
-  const normal=$('list-normal-page');normal.before(lines);$('task-link-button').hidden=listKind(h.current())!=='todo';refreshFormat();
+  const normal=$('list-normal-page');normal.before(lines);
+  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc8').then(m=>m.displayAuto(h)).catch(()=>{});
+  else $('task-link-button').textContent='ToDo連携';
+  $('task-link-button').hidden=listKind(h.current())!=='todo';refreshFormat();
  }
  function refreshFormat(){
   if(!formatBar||formatBar.hidden)return;const n=h.current(),items=n?.lists?.[listKind(n)]||[],item=items.find(x=>x.id===activeItemId),style=normalizeStyle(item?.style);
@@ -364,7 +367,7 @@ function init(h){
   }
   const reflow=migrateOverflow(n,()=>h.uid());migrated||=!!reflow.changed;p=n.pages[n.pageIndex];lastPage=p.id;if(migrated)h.changed(n);
   panel.replaceChildren();const head=el('div',null,'todo-paper-head'),summary=el('span',items.filter(x=>!x.noCheck&&x.done).length+' / '+items.filter(x=>!x.noCheck).length+' 完了');const heading=el('strong',headerDate(n)+(shopping?' 買い物':' ToDo'));heading.hidden=summary.hidden=!!n.todoHeaderHidden;head.append(heading,summary);if(!shopping){const dateLabel=el('label',null,'todo-header-date'),dateField=el('input');dateLabel.title='ToDoの日付を変更';dateField.type='date';dateField.setAttribute('aria-label','ToDoの日付');const created=new Date(n.createdAt);dateField.value=n.todoOptions.date||String(n.title||'').match(/^\d{4}-\d{2}-\d{2}/)?.[0]||created.getFullYear()+'-'+String(created.getMonth()+1).padStart(2,'0')+'-'+String(created.getDate()).padStart(2,'0');const previousDate=dateField.value;dateField.disabled=!canEdit();dateLabel.append(el('span',headerDate(n)),dateField);dateLabel.onclick=()=>{if(!canEdit())return;try{dateField.showPicker?.();}catch{dateField.focus();}};dateField.onchange=()=>{if(!dateField.value||!dateField.checkValidity()||dateField.value===previousDate)return;n.todoOptions.date=dateField.value;n.todoOptions.dateUpdated=true;save();render('todo');h.refresh();};heading.replaceChildren(dateLabel,document.createTextNode(' ToDo'));}head.hidden=shopping||!!n.todoHeaderHidden&&!canEdit();const more=el('details',null,'todo-head-more'),moreLabel=el('summary','⋯');moreLabel.setAttribute('aria-label','ToDoの操作');dots(moreLabel);more.append(moreLabel);const menu=el('div',null,'todo-head-menu');more.append(menu);menu.append(button('通常ページに戻す',normalPage));panel.append(head);
-  const save=()=>{h.changed(n);summary.textContent=items.filter(x=>!x.noCheck&&x.done).length+' / '+items.filter(x=>!x.noCheck).length+' 完了';};
+  const save=()=>{h.changed(n);if(!shopping)window.dispatchEvent(new CustomEvent('tt-todo-save',{detail:n.id}));summary.textContent=items.filter(x=>!x.noCheck&&x.done).length+' / '+items.filter(x=>!x.noCheck).length+' 完了';};
   const editSelected=()=>{
    if(batchState)return;const dialog=el('aside',null,'todo-batch-dock'),chosen=new Set(),count=el('span','0件選択'),settings=el('div',null,'todo-batch-settings');dialog.setAttribute('aria-label','選択した行の一括設定');
    const select=values=>{const x=el('select');for(const [value,label] of values){const o=el('option',label);o.value=value;x.append(o);}return x;};
