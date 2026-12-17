@@ -1,0 +1,10 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>TT_Notes_2 | Microsoft</title>
+<p>認証を確認しています。元の画面に戻ってください。</p>
+<script>
+const values=new URLSearchParams(location.search);
+history.replaceState(null,'',location.pathname);
+if(window.opener){
+ window.opener.postMessage({type:'tt-ms-auth',state:values.get('state'),code:values.get('code'),error:values.get('error')},location.origin);
+ window.close();
+}
+</script></html>
