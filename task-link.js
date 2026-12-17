@@ -121,6 +121,49 @@ function add(parent,tag,text,props={}){
  const el=document.createElement(tag);if(text!=null)el.textContent=text;
  Object.assign(el,props);parent.append(el);return el;
 }
+export function googleGroups(rows){
+ return [rows.filter(x=>x.r&&!x.r.done),rows.filter(x=>x.r?.done),rows.filter(x=>!x.r)];
+}
+function googleView(root,rows,names,refresh){
+ const [active,done,local]=googleGroups(rows);
+ root.classList.add('googleTasks');
+ const changed=done.filter(x=>x.l&&!x.l.done).length;
+ if(changed)add(root,'p','Googleで完了・メモで未完了の項目が'+changed+'件あります。「完了済み」を開いて確認できます。');
+ function group(items,title,fold){
+  if(!items.length&&fold)return;
+  const section=add(root,fold?'details':'section');
+  const heading=add(section,fold?'summary':'h3',title+'（'+items.length+'）');
+  if(!items.length){add(section,'p','未完了の差分はありません。');return}
+  const bar=add(section,'div',null,{className:'flex'});
+  function choose(kind){
+   for(const x of items)if(x.select&&(!kind||x.action===kind)){x.choice=kind;x.select.value=kind}
+   refresh();
+  }
+  for(const kind of ['pull','push','pair']){
+   if(items.some(x=>x.action===kind))add(bar,'button',kind==='pull'?title+'の取込候補を全選択':kind==='push'?'送信候補を選択':'関連付けを選択',{onclick:()=>choose(kind)});
+  }
+  if(bar.childElementCount)add(bar,'button','選択を解除',{onclick:()=>choose('')});
+  for(const x of items){
+   const t=x.r||x.l;
+   const box=add(section,'div',null,{className:'gRow'});
+   add(box,'span',t.done?'✓':'',{className:t.done?'gCheck':'gCircle',ariaLabel:t.done?'完了':'未完了'});
+   const body=add(box,'div');
+   add(body,t.done?'s':'span',t.text);
+   if(t.due)add(body,'small',t.due,{className:'gDue'});
+   if(x.l&&x.r&&x.action!=='pair')add(body,'small','メモ　'+label(x.l));
+   if(x.action!=='pull')add(body,'small',names[x.action]);
+   if(['lost','ambiguous'].includes(x.action))continue;
+   const sel=x.select=add(box,'select',null,{ariaLabel:t.text+'の反映方向'});
+   add(sel,'option','見送る',{value:''});
+   for(const v of x.action==='conflict'?['pull','push']:[x.action])add(sel,'option',names[v],{value:v});
+   sel.onchange=()=>{x.choice=sel.value;refresh()};
+  }
+  if(fold)section.ontoggle=()=>{heading.textContent=title+'（'+items.length+'）'+(items.some(x=>x.choice)?' 選択中 '+items.filter(x=>x.choice).length+'件':'')};
+ }
+ group(active,'未完了',false);
+ group(done,'完了済み',true);
+ group(local,'メモのみ',true);
+}
 export function open(h){
  const noteId=h.current()?.id;
  if(!noteId||window.TTLists.listKind(h.current())!=='todo')throw Error('ToDoを開いてください。');
@@ -135,6 +178,18 @@ export function open(h){
  #task-link-dialog p{overflow-wrap:anywhere;margin:8px 0}
  #task-link-dialog .item{border-top:1px solid #dae4ed;padding:8px 0;overflow-wrap:anywhere}
  #task-link-dialog .bottom{position:sticky;bottom:-18px;background:#f2f7fb;padding:10px}
+ #task-link-dialog .googleTasks{color:#202124;font:15px/1.5 Roboto,Arial,sans-serif}
+ #task-link-dialog .googleTasks :is(summary,h3){cursor:pointer;padding:12px 0;margin:0;font-size:16px;font-weight:500;border-top:1px solid #e0e3e7}
+ #task-link-dialog .googleTasks button{color:#0b57d0;border-radius:24px;font-size:13px}
+ #task-link-dialog .gRow{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:12px;padding:12px 4px;overflow-wrap:anywhere;align-items:start}
+ #task-link-dialog .gRow:hover{background:#f6f9fe}
+ #task-link-dialog .gRow :is(s,small){color:#5f6368}
+ #task-link-dialog .gRow small{display:block;margin-top:4px}
+ #task-link-dialog .gRow .gDue{color:#0b57d0;border:1px solid #dadce0;border-radius:16px;padding:2px 9px;width:fit-content}
+ #task-link-dialog .gCircle{border:2px solid #747775;border-radius:50%;width:15px;height:15px;margin-top:2px}
+ #task-link-dialog .gCheck{color:#0b57d0;font-size:20px;line-height:1}
+ #task-link-dialog .gRow select{border-radius:20px;font-size:13px;color:#0b57d0}
+ @media(max-width:500px){#task-link-dialog .gRow select{grid-column:2/4;justify-self:start}#task-link-dialog .gRow div{grid-column:2/4}}
  #task-link-dialog [hidden]{display:none!important}
  `);
  const header=add(dialog,'div',null,{className:'flex'});
@@ -199,8 +254,13 @@ export function open(h){
   const remote=await api.read(list.value);validate();
   rows=compare(note.lists.todo,remote,links);
   const names={push:'外部へ送信',pull:'メモに取込',pair:'同内容を関連付け',conflict:'両側に差異',lost:'片側にないため保留',ambiguous:'同名のため保留'};
-  const actions=add(results,'div',null,{className:'flex'});
+ 
   const refresh=()=>{const count=rows.filter(x=>x.choice).length;apply.hidden=!count;status.textContent=rows.length?'比較結果 '+rows.length+'件 ／ 反映対象 '+count+'件':'反映する変更はありません。'};
+  if(service.value==='g'){
+   googleView(add(results,'div'),rows,names,refresh);
+   refresh();return;
+  }
+  const actions=add(results,'div',null,{className:'flex'});
   for(const [kind,title] of [['pull','取込を選択'],['push','送信を選択'],['pair','関連付けを選択'],['','全解除']]){
    add(actions,'button',title,{onclick:()=>{for(const x of rows)if(x.select&&(!kind||x.action===kind)){x.select.value=kind;x.choice=kind}refresh()}});
   }
@@ -219,7 +279,7 @@ export function open(h){
  });
  apply.onclick=action(async()=>{
   const chosen=rows.filter(x=>x.choice),push=chosen.filter(x=>x.choice==='push'),pull=chosen.filter(x=>x.choice==='pull');
-  if(!chosen.length||!confirm(service.selectedOptions[0].text+'「'+list.selectedOptions[0].text+'」\n外部へ送信 '+push.length+'件、メモに取込 '+pull.length+'件、関連付け '+(chosen.length-push.length-pull.length)+'件を反映しますか？'))return;
+  if(!chosen.length||!confirm(service.selectedOptions[0].text+'「'+list.selectedOptions[0].text+'」\n外部へ送信 '+push.length+'件、メモに取込 '+pull.length+'件、関連付け '+(chosen.length-push.length-pull.length)+'件'+(service.value==='g'?'\nうちGoogleで完了済み '+chosen.filter(x=>x.r?.done).length+'件':'')+'を反映しますか？'))return;
   async function sync(){
    validate();status.textContent='変更を再確認しています…';
    const current=await api.read(list.value);validate();
