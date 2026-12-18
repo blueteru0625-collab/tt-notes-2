@@ -1,4 +1,4 @@
-/* Keyboard-emitting pens use the same events as a keyboard. Opt in per device. */
+/* Keyboard-emitting pens use the same events as a keyboard. Configurable per device. */
 window.TTStylus=(()=>{
  const storageKey='tt_stylus_shortcuts_v1',defaults={single:'eraser',double:'select',triple:'undo'};
  const slots=[['single','シングルタップ','E'],['double','ダブルタップ','⌘Z'],['triple','トリプルタップ','⌘⇧Z']];
@@ -18,7 +18,7 @@ window.TTStylus=(()=>{
   const link=document.createElement('a');link.href='https://support.apple.com/ja-jp/guide/ipad/ipaddd28d7ed/ipados';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Appleの表示手順';
   details.append(summary,reason,steps,fallback,link);return details;
  }
- function normalize(value){const result={enabled:value?.enabled===true};for(const [slot] of slots)result[slot]=actions.some(([a])=>a===value?.[slot])?value[slot]:defaults[slot];return result;}
+ function normalize(value){const result={enabled:value?.enabled!==false};for(const [slot] of slots)result[slot]=actions.some(([a])=>a===value?.[slot])?value[slot]:defaults[slot];return result;}
  function physicalKey(e){return /^[ez]$/i.test(e.key||'')?e.key.toLowerCase():e.code==='KeyE'?'e':e.code==='KeyZ'?'z':e.keyCode===69?'e':e.keyCode===90?'z':null;}
  function shortcut(e){
   if(e.isComposing||e.altKey||e.ctrlKey)return null;
@@ -51,7 +51,7 @@ window.TTStylus=(()=>{
    if(action==='eraser'){
     const off=!h.selecting()&&['eraser','range','lasso'].includes(h.tool());h.setTool(off?rememberedTool:'eraser');h.notify(off?'消しゴム OFF':'消しゴム ON');
    }else if(action==='select'){
-    const off=h.selecting();h.setTool(rememberedTool);if(!off)h.selectLasso();h.notify(off?'選択 OFF':'選択 ON（なげなわ）');
+    const off=h.selecting();if(off)h.closeSelection();h.setTool(rememberedTool);if(!off)h.selectLasso();h.notify(off?'選択 OFF':'選択 ON（なげなわ）');
    }else if(action==='undo'||action==='redo'){if(h.selecting())h.closeSelection();h[action]();}
   }
   const editable=node=>!!node?.isContentEditable||!!node?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
