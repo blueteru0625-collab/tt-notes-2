@@ -28,7 +28,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc9';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc10';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),settings);
@@ -125,7 +125,7 @@ window.TTStart=(()=>{
    const fallback=text||(visual?'手書き・資料のプレビュー':note.attachments?.length?'添付のあるメモ':'空のメモ');
    preview.append(el('span','',fallback));
    const meta=el('span','start-card-meta',(note.listView==='shopping'?'チェックリスト':note.listView==='todo'?'ToDo':'メモ')+'　·　'+h.date(note.updatedAt));
-   const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);
+   const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
    button.append(badges,preview,el('strong','start-card-title',name),footer);
    button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?'✓ 選択済':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
@@ -147,7 +147,7 @@ window.TTStart=(()=>{
    const all=h.notes();for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:kind.value,days:days.value,folder:folder.value}),device.id,cloud?.id);
    selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
-   const nextKey=JSON.stringify([query,kind.value,days.value,folder.value,selecting,[...selected],device,cloud,rows.length,shown.map(n=>[n.id,n.updatedAt])]);
+   const nextKey=JSON.stringify([query,kind.value,days.value,folder.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
    if(nextKey===key)return;
    key=nextKey;stopPreviews();
    if(typeof IntersectionObserver==='function'){
@@ -177,5 +177,17 @@ window.TTStart=(()=>{
   }
   return {open,close,refresh,active:()=>!screen.hidden};
  }
- return {duplicate,init,filterNotes};
+ function folderBadge(footer,note,path){
+  const id=note.folderId;
+  if(!id)return;
+  const full=path?.(id);
+  if(!full)return;
+  const badge=document.createElement('span');
+  badge.textContent=full.split(' / ').pop();badge.title=full;
+  let code=0;for(const c of id)code=(code*31+c.charCodeAt(0))>>>0;
+  const hue=[208,158,269,31,338,184,60][code%7];
+  badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:hsl('+hue+',60%,93%);color:hsl('+hue+',48%,28%)';
+  footer.append(badge);
+ }
+ return {duplicate,init,filterNotes,folderBadge};
 })();

@@ -68,7 +68,30 @@ self.onmessage=e=>{
   }catch(err){port.postMessage({done:true,error:err.message})}
  })());
 };
+async function receiveShared(req){
+ const id=crypto.randomUUID(),receipt=url('./__shared_inbox/'+id),paths=[];
+ let cache;
+ try{
+  const form=await req.formData(),files=form.getAll('files');
+  const str=k=>typeof form.get(k)==='string'?form.get(k):'';
+  const text=[...new Set(['title','text','url'].map(str).filter(x=>x.trim()))].join('\n');
+  if((!text&&!files.length)||text.length>500000||files.length>20||files.some(f=>!(f instanceof Blob)||!f.size||!/^image\/(jpeg|png|gif|webp|avif|heic|heif|bmp)$/i.test(f.type)))throw Error();
+  cache=await caches.open('tt-notes-incoming');
+  const record={text,files:[],created:Date.now()};
+  for(const f of files){
+   const path=receipt+'/'+paths.length;
+   await cache.put(path,new Response(f,{headers:{'Content-Type':f.type}}));
+   paths.push(path);record.files.push({path,name:f.name,type:f.type});
+  }
+  await cache.put(receipt,new Response(JSON.stringify(record)));
+  return Response.redirect(url('./?shared='+id),303);
+ }catch{
+  if(cache)await Promise.allSettled(paths.map(p=>cache.delete(p)));
+  return Response.redirect(url('./?share-error=1'),303);
+ }
+}
 self.onfetch=e=>{
+ if(e.request.method==='POST'&&e.request.url===url('./receive-share')){e.respondWith(receiveShared(e.request));return}
  const req=e.request;
  if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('range'))return;
  const u=new URL(req.url),p='./'+(u.pathname.slice(new URL(base).pathname.length)||'index.html');
