@@ -62,7 +62,7 @@ window.TTFileIntake=(()=>{
    const cache=await caches.open(inbox),first=(await cache.keys()).find(k=>k.url.startsWith(root)&&!k.url.slice(root.length).includes('/'));
    if(first){d.close();load(first.url).catch(e=>hooks.notify(e.message))}else feedback.textContent='未取り込みの共有はありません。';
   });
-  d.append(el('h2','共有・貼り付け'),body);document.body.append(d);d.onclose=()=>d.remove();d.showModal();
+  d.append(el('h2','共有・貼り付け'),body);document.body.append(d);d.onclose=()=>d.remove();d.showModal();input.setSelectionRange(0,0);input.scrollTop=0;
  }
  async function load(receipt){
   const cache=await caches.open(inbox),meta=await cache.match(receipt);

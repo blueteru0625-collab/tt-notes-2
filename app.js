@@ -158,6 +158,7 @@
     for(const mode of ['text','ink','mixed','handwriting','audio']){$('tab-'+mode).classList.toggle('active',next===mode);$('tab-'+mode).setAttribute(['handwriting','audio'].includes(mode)?'aria-pressed':'aria-selected',String(next===mode));}
     $('text-panel').classList.toggle('hidden',next!=='ink'||!current()?.body);$('ink-panel').classList.toggle('hidden',!['ink','mixed'].includes(next));$('handwriting-panel').classList.toggle('hidden',next!=='handwriting');$('audio-panel').classList.toggle('hidden',next!=='audio');renderRecognition();$('editor').classList.toggle('mixed-mode',next==='mixed');
     if($('legacy-text'))$('legacy-text').hidden=next!=='ink'||!current()?.body;
+    if($('copy-saved-body'))$('copy-saved-body').hidden=next!=='ink'||!current()?.body||!blankSharedPaper(current());
     if($('back-to-note'))$('back-to-note').hidden=['text','ink','mixed'].includes(next);
     $('recognize-page').hidden=!['ink','mixed'].includes(next);
     if(next==='audio')meetingMenus?.renderHints();
@@ -165,7 +166,22 @@
     updateInputMode();if(['ink','mixed'].includes(next))requestAnimationFrame(()=>{updatePageUI();resizeCanvas();renderPage();});
   }
   let creatingNote=false;
-  async function createNew(kind='note',sharedText=''){if(creatingNote)return;creatingNote=true;try{await flushChanges();const shopping=kind==='shopping',todo=kind==='todo'||shopping;const d=new Date(),title=todo?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+(shopping?' チェックリスト_'+deviceName():' ToDoリスト'):'';const text=typeof sharedText==='string'?sharedText:'';const n=newNote(text.trim().split(/\r?\n/)[0].slice(0,65)||title,text);if(todo){n.listView='todo';n.lastMode='ink';n.pages[0].canvas=C.settings({...n.pages[0].canvas,paperWidthMm:105,paperHeightMm:148.5,aspect:105/148.5,orientation:'portrait',mode:'page'});}if(shopping){n.listView='shopping';n.lists.shopping=Array.from({length:5},(_,i)=>({id:uid(),text:'',done:false,parentId:'',pageId:n.pages[0].id,sheetY:i*40}));}notes.set(n.id,n);saveInputMode(n,shopping?'shopping':todo?'todo':!isIPad||$('text-focused-mode')?.checked?'text':'pen');await dbWriteMany([n]);pendingSyncIds.add(n.id);noteEditedHere(n);$('search').value='';const opened=await selectNote(n.id);requestSync(500);if(!opened||activeId!==n.id)return;if(todo){setTab(shopping?'shopping':'todo');$('editor').scrollTop=0;}else if(!isIPad){$('note-title').focus();$('note-title').select();}else{$('editor').scrollTop=0;}return n;}finally{creatingNote=false;}}
+  function blankSharedPaper(n){
+    const p=n?.pages?.[0];
+    return !!p&&n.pages.length===1&&!n.listView&&!p.strokes?.length&&!p.background&&!p.objects?.length&&!p.texts?.some(t=>t.id!==C.bodyId||t.text?.length)&&!Object.values(n.lists||{}).some(a=>a?.length);
+  }
+  function putSharedText(n,text){
+    if(!blankSharedPaper(n))throw Error('用紙に内容があるため、コピーを中止しました。');
+    const p=n.pages[0];
+    text=text.replace(/\r\n?/g,'\n');
+    p.texts=[{id:C.bodyId,text,color:'#263a51'}];C.layoutBody(p);
+    const flow=window.TTBodyFlow.plan(n,0,$('ink-canvas').getContext('2d'),uid,{offset:0});
+    if(flow?.error)throw Error(flow.error);
+    if(flow)n.pages=flow.pages;
+    if(n.pages.map(page=>C.bodyText(page)?.text||'').join('')!==text)throw Error('本文の改ページを確認できません。取り込みを中止しました。');
+    n.pageIndex=0;
+  }
+  async function createNew(kind='note',sharedText=''){if(creatingNote)return;creatingNote=true;try{await flushChanges();const shopping=kind==='shopping',todo=kind==='todo'||shopping;const d=new Date(),title=todo?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+(shopping?' チェックリスト_'+deviceName():' ToDoリスト'):'';const text=typeof sharedText==='string'?sharedText:'';const n=newNote(text.trim().split(/\r?\n/)[0].slice(0,65)||title);if(text)putSharedText(n,text);if(todo){n.listView='todo';n.lastMode='ink';n.pages[0].canvas=C.settings({...n.pages[0].canvas,paperWidthMm:105,paperHeightMm:148.5,aspect:105/148.5,orientation:'portrait',mode:'page'});}if(shopping){n.listView='shopping';n.lists.shopping=Array.from({length:5},(_,i)=>({id:uid(),text:'',done:false,parentId:'',pageId:n.pages[0].id,sheetY:i*40}));}notes.set(n.id,n);saveInputMode(n,shopping?'shopping':todo?'todo':!isIPad||$('text-focused-mode')?.checked?'text':'pen');await dbWriteMany([n]);pendingSyncIds.add(n.id);noteEditedHere(n);$('search').value='';const opened=await selectNote(n.id);requestSync(500);if(!opened||activeId!==n.id)return;if(todo){setTab(shopping?'shopping':'todo');$('editor').scrollTop=0;}else if(!isIPad){$('note-title').focus();$('note-title').select();}else{$('editor').scrollTop=0;}return n;}finally{creatingNote=false;}}
   let duplicatingNote=false;
   async function duplicateNote(){const n=current();if(!n||duplicatingNote)return;duplicatingNote=true;try{await flushChanges();const copy=window.TTStart.duplicate(n,uid(),uniqueTitle('コピー - '+safeTitle(n)),uid,now());await dbWriteMany([copy]);notes.set(copy.id,copy);pendingSyncIds.add(copy.id);noteEditedHere(copy);await selectNote(copy.id);requestSync(1500);toast('メモを複製しました');}finally{duplicatingNote=false;}}
   async function deleteNote(id=activeId){const n=notes.get(typeof id==='string'?id:activeId);if(M?.recordingNote()===n?.id){toast('録音を停止してから削除してください');return;}if(!n||!confirm('「'+safeTitle(n)+'」を削除しますか？\n'+(syncDeletions?'次回同期時に他の端末でも削除されます。':'この端末の一覧から除きます。他の端末には残ります。')))return;if(n.id===activeId)finishSheetText();await flushChanges();if(!syncDeletions){await hideNotesHere([n.id]);return;}n.deleted=true;await saveImmediate(n);if(n.id===activeId){const others=[...notes.values()].filter(x=>!x.deleted&&x.kind!=='folder').sort((a,b)=>b.updatedAt-a.updatedAt);if(others.length)await selectNote(others[0].id);else await createNew();}openSidebar();toast('メモを削除しました');}
@@ -2241,6 +2257,18 @@
     const quickSettings=make('button','outline-btn','設定');quickSettings.id='quick-settings';quickSettings.onclick=openGeneralSettings;top.append(quickSettings,actions.el);
     const tabs=document.querySelector('.tabs');tabs.prepend($('tab-ink'));tabs.hidden=true;
     const legacy=document.createElement('details'),summary=document.createElement('summary');summary.textContent='以前のメモ本文（保存済み）';$('text-panel').before(legacy);legacy.append(summary,$('text-panel'));legacy.id='legacy-text';
+    const copyBody=document.createElement('button');copyBody.type='button';copyBody.className='secondary-small';copyBody.id='copy-saved-body';copyBody.textContent='保存済みの本文を用紙にコピー';
+    legacy.after(copyBody);copyBody.hidden=true;
+    copyBody.onclick=async()=>{
+      copyBody.disabled=true;
+      try{
+        finishSheetText(true);const n=current();
+        if(!n?.body||!blankSharedPaper(n))throw Error('空白の用紙でのみコピーできます。');
+        const draft=deepCopy(n);putSharedText(draft,n.body);
+        const next=await commitPageDraft(n,draft);
+        if(current()===next){legacy.open=false;copyBody.hidden=true;$('editor').scrollTop=0;toast('用紙にコピーしました。元の本文も残しています。')}
+      }catch(e){toast(e.message)}finally{copyBody.disabled=false}
+    };
     const textTool=make('button','tool-btn','T 文字');textTool.id='tool-text';textTool.title='同じシートに文字を入力';const pencil=make('button','tool-btn','✎ 鉛筆');pencil.id='tool-pencil';pencil.title='鉛筆';$('tool-pen').after(pencil);pencil.after(textTool);pencil.onclick=()=>setTool('pencil');textTool.onclick=()=>{setTab('ink');setTool('text');};
     const shapes=menu('図形','shape-tools');shapes.el.querySelector('summary').className='tool-btn';textTool.after(shapes.el);for(const [kind,label] of Object.entries(C.shapeLabels)){const b=make('button','secondary-small',label);b.id='tool-'+kind;b.onclick=()=>{setTool(kind);shapes.el.open=false;};shapes.panel.append(b);}
     const group=document.querySelector('.tool-group');const pens=menu('ペン ▾','pen-tools');pens.el.querySelector('summary').className='tool-btn';$('tool-marker').querySelector('span').textContent='蛍光ペン';pens.panel.append($('tool-pen'),pencil,$('tool-marker'));const erasers=menu('消す ▾','erase-tools');erasers.el.querySelector('summary').className='tool-btn';$('tool-range').textContent='範囲消し（四角）';$('tool-eraser').textContent='消しゴム';const lasso=make('button','tool-btn','範囲消し（自由）');lasso.id='tool-lasso';lasso.onclick=()=>setTool('lasso');erasers.panel.append($('tool-eraser'),$('tool-range'),lasso);textTool.textContent='TextBox';textTool.title='位置を指定して文字を挿入';paste.textContent='図挿入';paste.title='写真・PDFを挿入';const bodyTool=make('button','tool-btn','文字入力');bodyTool.id='tool-body';bodyTool.title='罫線に沿って本文を入力';bodyTool.onclick=()=>{if(sheetEditing?.id===C.bodyId){window.TTBody?.focus();$('sheet-text-editor')?.querySelector('textarea')?.focus({preventScroll:true});return;}setTab('ink');setTool('body');openSheetText([40,80],true);};group.replaceChildren(pens.el,erasers.el,bodyTool,textTool,shapes.el,paste);for(const m of [pens,erasers,shapes])m.panel.addEventListener('click',e=>{if(e.target.closest('button'))m.el.open=false;});
