@@ -28,7 +28,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc11';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc12';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),settings);
@@ -184,9 +184,7 @@ window.TTStart=(()=>{
   if(!full)return;
   const badge=document.createElement('span');
   badge.textContent=full.split(' / ').pop();badge.title=full;
-  let code=0;for(const c of id)code=(code*31+c.charCodeAt(0))>>>0;
-  const hue=[208,158,269,31,338,184,60][code%7];
-  badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:hsl('+hue+',60%,93%);color:hsl('+hue+',48%,28%)';
+  badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
  return {duplicate,init,filterNotes,folderBadge};
