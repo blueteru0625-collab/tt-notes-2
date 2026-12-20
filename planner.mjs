@@ -1,5 +1,5 @@
-import {draw,range} from './calendar.mjs?v=rc19'
-import {paint,period,inspectEvent} from './outlook.mjs?v=rc19'
+import {draw,range} from './calendar.mjs?v=rc20'
+import {paint,period,inspectEvent} from './outlook.mjs?v=rc20'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind){
@@ -50,8 +50,10 @@ export function openPlanner(api,write,initial,saved,action,bind){
  function show(){
   date.value=raw
   for(const b of d.querySelectorAll('[data-t]'))b.classList.toggle('active',b.dataset.t===t)
-  pair=range(t,raw,1)[0];name=t+'-'+iso(pair[0])+'.png'
-  q('#write').textContent=saved.has(name)?'手書き用紙を開く':'手書き用紙を作成'
+  pair=range(t,raw,1)[0];name=(t==='W8'?'W9':t)+'-'+iso(pair[0])+'.png'
+  const old=name.replace(/^W9-/,'W8-')
+  if(!saved.has(name)&&old!==name&&saved.has(old))q('#write').textContent='旧用紙を開く'
+  else q('#write').textContent=saved.has(name)?'手書き用紙を開く':'手書き用紙を作成'
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
   q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
   ruled.replaceChildren();spread.classList.toggle('portrait',!/^W[4568]$/.test(t))
@@ -123,7 +125,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
  for(const n of [-1,1])q(n<0?'#prev':'#next').onclick=()=>{
   const x=new Date(pair[0]);if(t[0]==='M')x.setUTCMonth(x.getUTCMonth()+n);else x.setUTCDate(x.getUTCDate()+n*({W:7,T:3,D:1}[t[0]]));go(iso(x))
  }
- q('#write').onclick=()=>{if(!busy){d.close();api.reveal();write(t,raw,name)}}
+ q('#write').onclick=()=>{if(!busy){d.close();api.reveal();write(t,raw,q('#write').textContent==='旧用紙を開く'?name.replace(/^W9-/,'W8-'):name)}}
  d.oncancel=e=>{if(busy||!valid())e.preventDefault()}
  q('#close').onclick=()=>{if(!busy)d.close()}
  d.onclose=()=>{observer.disconnect();d.remove()}

@@ -182,13 +182,13 @@
     n.pageIndex=0;
   }
   function calPage(){
-    const bg=notePage()?.background,m=/^(W[1-68]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+    const bg=notePage()?.background,m=/^(W[1-689]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
     return m&&{bg,type:m[1],day:m[2]}
   }
   function calendarPoint(point){
     const p=calPage();if(!p)return
     const {bg,type}=p
-    return {...p,x:(point[0]-bg.x)/bg.w*(/^W[4568]$/.test(type)?1600:800),y:(point[1]-bg.y)/bg.h*1120}
+    return {...p,x:(point[0]-bg.x)/bg.w*(/^W[45689]$/.test(type)?1600:800),y:(point[1]-bg.y)/bg.h*1120}
   }
   function dailyMemo(pos){
     const {bg,y,day}=pos,page=notePage(),note=current()
@@ -238,10 +238,10 @@
   async function openPlannerUI(action){
     try{
       if(current())finishSheetText(true)
-      const mod=await import('./outlook.mjs?v=rc19')
+      const mod=await import('./outlook.mjs?v=rc20')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
-      const {openPlanner}=await import('./planner.mjs?v=rc19')
+      const {openPlanner}=await import('./planner.mjs?v=rc20')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       await openPlanner(outlookView,async(t,raw,name)=>{
@@ -254,10 +254,10 @@
           await calendarDialog(true,{t,raw})
         }catch{toast('用紙を開けませんでした')}
       },startScreen?.active()?null:mod.period(notePage()?.background),saved,action,(a,monday,j)=>{
-        const name='W8-'+monday+'.png'
+        const name='W9-'+monday+'.png'
         const find=()=>{
-          for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder'){
-            const p=n.pages?.find(p=>p.background?.asset?.name===name)
+          for(const target of [name,'W8-'+monday+'.png'])for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder'){
+            const p=n.pages?.find(p=>p.background?.asset?.name===target)
             if(p)return [n,p]
           }
         }
@@ -287,7 +287,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc19')
+      const {openCalendar}=await import('./calendar.mjs?v=rc20')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -746,7 +746,7 @@
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&sheetEditing?.moveMode){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),t=sheetEditing.page.texts.find(t=>t.id===sheetEditing.id);if(t){if(t.x!==point[0]||t.y!==point[1])beforeSheetTextChange();t.x=point[0];t.y=point[1];sheetEditing.moveMode=false;$('sheet-text-editor')?.classList.remove('moving');$('sheet-text-move').setAttribute('aria-pressed','false');positionSheetEditor();scheduleSave(current());renderPage();}return;}
     // A deliberate tap starts the next free-text box; a slide only scrolls.
     // Existing text moves only through its explicit Move control.
-    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),pos=calendarPoint(point);if(pos&&/^W[4568]$/.test(pos.type)&&pos.x>=828){finishSheetText(true);dailyMemo(pos);return}if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
+    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),pos=calendarPoint(point);if(pos&&/^W[45689]$/.test(pos.type)&&pos.x>=828){finishSheetText(true);dailyMemo(pos);return}if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='text'){
       inkRect=null;inkGeometry=null;const point=getCanvasCoords(e);finishSheetText();setTool('body');openSheetText(point,true);
     }
@@ -2351,7 +2351,7 @@
     svg.firstElementChild.setAttribute('points',C.calloutOutline(w,h).map(point=>point.join(',')).join(' '));
   }
   function openSheetText(point,body=false,objectId,options={}){
-    if(body&&/^W[4568]$/.test(calPage()?.type)&&!C.bodyText(notePage())?.text){
+    if(body&&/^W[45689]$/.test(calPage()?.type)&&!C.bodyText(notePage())?.text){
       const pos=calendarPoint(point);if(pos&&point[1]!==0)dailyMemo(pos)
       return
     }
@@ -2932,7 +2932,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc19')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc20')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}

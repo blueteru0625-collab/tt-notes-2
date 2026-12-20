@@ -27,12 +27,12 @@ async function msLogin(client_id,tenant){
 }
 const day=86400000,jst=9*3600000,iso=n=>new Date(n).toISOString().slice(0,10)
 export function period(bg){
- const m=/^(W[1-68]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+ const m=/^(W[1-689]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
  if(!m)return null
- const t=m[1],d=new Date(m[2]+'T00:00:00Z')
+ const t=m[1]==='W9'?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
  if(!Number.isFinite(+d)||iso(d)!==m[2])return null
  const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
- return {t,days,first:+d-jst,offset:(d.getUTCDay()+6)%7}
+ return {t,legacy:m[1]==='W8',days,first:+d-jst,offset:(d.getUTCDay()+6)%7}
 }
 export async function read(view,token,titles,signal){
  const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
@@ -109,7 +109,14 @@ export function paint(ctx,v,items,hits=[]){
    }
    if(group.length)flush()
   }
-  if(t==='W8'){
+  if(t==='W8'&&!v.legacy){
+   timeline(116,wideY,113,h,480,780)
+   timeline(344,wideY,113,h,780,1080)
+   timeline(572,wideY,113,h*.6,1080,1260)
+   const all=list.filter(e=>e.all),limit=j<5?3:2,step=(h*.4-2)/limit
+   all.slice(0,limit).forEach((e,i)=>chip(578,wideY+h*.6+1+i*step,191,step-1,i===limit-1&&all.length>limit?'ほか '+(all.length-i)+' 件':e.title,e))
+   stack(829,wideY+43,75,1,list.filter(e=>!e.all&&(e.b<=480||e.a>=1260)))
+  }else if(t==='W8'){
    for(let k=0;k<3;k++)timeline(116+228*k,wideY,113,h,420+300*k,720+300*k)
    stack(829,wideY+43,75,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
   }else if(t==='W1'||t==='T1'||t==='D1'){
@@ -167,7 +174,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc19')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc20')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -266,7 +273,7 @@ export function setup(getPage,getGeometry,button){
   try{
    const record=await calendarDB()
    if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc19')
+   const {restoreCalendar}=await import('./ics.mjs?v=rc20')
    if(session||busy)return
    session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
   }catch{alert('端末の予定を復元できません。ICSを再選択してください')}

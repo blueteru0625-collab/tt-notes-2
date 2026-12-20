@@ -1,13 +1,44 @@
 // Calendar snapshots only. Never dereference URLs or retain ATTACH or attendees.
 const D=86400000,J=32400000,week=['SU','MO','TU','WE','TH','FR','SA']
-function time(value,param=''){
- const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(value)
+function offset(s){
+ const m=/^([+-])(\d\d):?(\d\d)$/.exec(s)
+ if(!m||+m[2]>23||+m[3]>59)throw Error('offset')
+ return (m[1]==='-'?-1:1)*(+m[2]*60+ +m[3])*60000
+}
+function clockReader(blocks){
+ const fixed=new Map(),formats=new Map()
+ for(const [block] of blocks.matchAll(/^BEGIN:VTIMEZONE$[\s\S]*?^END:VTIMEZONE$/gim)){
+  const id=/^TZID:(.+)$/im.exec(block)?.[1].trim()
+  const values=new Set([...block.matchAll(/^TZOFFSETTO:([+-]\d\d:?\d\d)$/gim)].map(m=>m[1]))
+  if(id&&values.size===1)fixed.set(id,[...values][0])
+ }
+ const names=new Map(Object.entries({'Pacific Standard Time':'America/Los_Angeles','Mountain Standard Time':'America/Denver','Eastern Standard Time':'America/New_York','Central Standard Time':'America/Chicago','GMT Standard Time':'Europe/London','W. Europe Standard Time':'Europe/Berlin','Romance Standard Time':'Europe/Paris','China Standard Time':'Asia/Shanghai','Singapore Standard Time':'Asia/Singapore','Korea Standard Time':'Asia/Seoul','India Standard Time':'Asia/Kolkata','Taipei Standard Time':'Asia/Taipei','AUS Eastern Standard Time':'Australia/Sydney'}))
+ return function time(value,param=''){
+ const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim())
  if(!m)throw Error()
- const zone=/TZID="?([^";]+)/i.exec(param)?.[1]
- if(zone&&m[4]&&!m[7]&&!/^(Tokyo Standard Time|Tokyo Standard Time 2|Asia\/Tokyo|Japan|JST|UTC|Etc\/UTC|Osaka, Sapporo, Tokyo)$/i.test(zone))throw Error()
+ const zone=/(?:^|;)TZID\s*=\s*"?([^";]+)/i.exec(param)?.[1].trim().replaceAll('\\,',',')
  const t=Date.UTC(+m[1],m[2]-1,+m[3],+m[4]||0,+m[5]||0,+m[6]||0)
  if(new Date(t).getUTCDate()!=m[3]||+m[2]>12||+m[2]<1||+m[4]>23||+m[5]>59||+m[6]>59)throw Error()
- return t-(m[7]||/^(Etc\/)?UTC$/i.test(zone)?0:J)
+ if(!m[4])return t-J
+ if(m[7])return /^Z$/i.test(m[7])?t:t-offset(m[7])
+ if(!zone||/^(Tokyo Standard Time(?: \d+)?|.*Asia\/Tokyo|Japan|JST|Osaka, Sapporo, Tokyo|東京 \(標準時\))$/i.test(zone))return t-J
+ if(/^(?:Etc\/)?(?:UTC|GMT)$/i.test(zone))return t
+ if(/^(?:\(UTC\+09:00\)|\(GMT\+09:00\)|大阪、札幌、東京|大阪, 札幌, 東京|東京標準時|Tokyo Standard Time$)/i.test(zone))return t-J
+ if(fixed.has(zone))return t-offset(fixed.get(zone))
+ const explicit=/^(?:\(?(?:UTC|GMT))?([+-]\d\d:?\d\d)(?:\)|$)/i.exec(zone)
+ if(explicit)return t-offset(explicit[1])
+ try{
+  if(!formats.has(zone))formats.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:names.get(zone)||zone.replace(/^\//,''),year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'}))
+  let instant=t
+  for(let i=0;i<3;i++){
+   const a=Object.fromEntries(formats.get(zone).formatToParts(instant).map(p=>[p.type,+p.value]))
+   const delta=t-Date.UTC(a.year,a.month-1,a.day,a.hour,a.minute,a.second)
+   if(!delta)return instant
+   instant+=delta
+  }
+ }catch{}
+ throw Error('zone')
+ }
 }
 function duration(s){
  const m=/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(s)
@@ -62,6 +93,7 @@ function* monthDates(e,r,first,last){
 export function snapshot(raw){
  const blocks=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'')
  if(!/^BEGIN:VCALENDAR/im.test(blocks)||!/^END:VCALENDAR/im.test(blocks))throw Error('予定表形式を確認してください')
+ const time=clockReader(blocks)
  const events=new Map(),exceptions=new Set()
  let skipped=0,total=0;const reasons={}
  for(const block of blocks.matchAll(/^BEGIN:VEVENT\n([\s\S]*?)^END:VEVENT/gim)){
@@ -69,24 +101,32 @@ export function snapshot(raw){
   if(++total>60000)throw Error('期間を短くして保存してください')
   const p=new Map(),exclude=new Set(),additional=new Set()
   try{
+   let nested=0
    for(const line of block[1].split('\n')){
-    if(/^BEGIN:/i.test(line))break
-    const i=line.indexOf(':');if(i<0)continue
+    if(/^BEGIN:/i.test(line)){nested++;continue}
+    if(/^END:/i.test(line)){nested=Math.max(0,nested-1);continue}
+    if(nested)continue
+    const i=/^(?:DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE)[:;]/i.test(line)?line.search(/:(?=\s*\d{8}(?:T|,|$|\s))/i):line.indexOf(':');if(i<0)continue
     const head=line.slice(0,i),k=head.split(';')[0].toUpperCase(),val=line.slice(i+1)
+    reason='例外日・追加日'
     if(k==='EXDATE')for(const x of val.split(','))exclude.add(time(x,head))
     if(k==='RDATE')for(const x of val.split(','))additional.add(time(x,head))
     if(k==='EXRULE')throw Error()
-    if(['UID','SEQUENCE','STATUS','TRANSP','CLASS','LOCATION','DESCRIPTION','SUMMARY','X-MICROSOFT-CDO-BUSYSTATUS','RRULE','DURATION'].includes(k))p.set(k,val)
+    if(['UID','SEQUENCE','STATUS','X-MICROSOFT-CDO-ALLDAYEVENT','TRANSP','CLASS','LOCATION','DESCRIPTION','SUMMARY','X-MICROSOFT-CDO-BUSYSTATUS','RRULE','DURATION'].includes(k))p.set(k,val)
     if(['DTSTART','DTEND','RECURRENCE-ID'].includes(k))p.set(k,[val,head])
    }
+   reason='繰り返し元の日時'
    const id=p.get('UID')||'#'+total,rec=p.get('RECURRENCE-ID'),rid=rec?time(...rec):'',key=JSON.stringify([id,rid])
 
    const seq=+p.get('SEQUENCE')||0
    if(events.get(key)?.seq>seq)continue
    if(p.get('STATUS')==='CANCELLED'){if(rec)exceptions.add(key);events.set(key,{seq,skip:true});continue}
-   const start=time(...p.get('DTSTART')),all=p.get('DTSTART')[0].length===8
+   reason=p.has('DTSTART')?'開始日時':'開始日時なし'
+   const start=time(...p.get('DTSTART')),all=p.get('DTSTART')[0].trim().length===8||/^TRUE$/i.test(p.get('X-MICROSOFT-CDO-ALLDAYEVENT'))
+   reason='終了日時'
    let length=p.has('DTEND')?time(...p.get('DTEND'))-start:p.has('DURATION')?duration(p.get('DURATION')):all?D:1800000
    if(length===0)length=60000
+   reason='予定の長さ'
    if(!(length>0&&length<=366*D))throw Error()
    const field=k=>(p.get(k)||'').replace(/\\[nN]/g,'\n').replace(/\\([,;\\])/g,'$1')
    const detail={subject:field('SUMMARY'),place:field('LOCATION'),body:field('DESCRIPTION'),private:!/^(PUBLIC|NORMAL)$/i.test(p.get('CLASS')||'PUBLIC')}
@@ -104,7 +144,7 @@ export function snapshot(raw){
    }
    if(rec)exceptions.add(key)
    events.set(key,{additional,seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
-  }catch{skipped++;reasons[reason]=(reasons[reason]||0)+1}
+  }catch(err){if(err.message==='zone')reason='タイムゾーン';skipped++;reasons[reason]=(reasons[reason]||0)+1}
  }
  if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
  return restoreCalendar({reasons,total,skipped,events,exceptions})
@@ -160,7 +200,7 @@ export async function loadSnapshot(file,progress=()=>{}){
    if(keep&&lines.at(-1).length<cap)lines[lines.length-1]+=s.slice(1,1+cap-lines.at(-1).length)
    else return
   }else{
-   keep=/^(?:BEGIN|END|UID|SEQUENCE|STATUS|TRANSP|CLASS|LOCATION|DESCRIPTION|SUMMARY|X-MICROSOFT-CDO-BUSYSTATUS|RRULE|DURATION|DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE|EXRULE)[:;]/i.test(s)
+   keep=/^(?:BEGIN|END|TZID|TZOFFSETTO|UID|SEQUENCE|STATUS|X-MICROSOFT-CDO-ALLDAYEVENT|TRANSP|CLASS|LOCATION|DESCRIPTION|SUMMARY|X-MICROSOFT-CDO-BUSYSTATUS|RRULE|DURATION|DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE|EXRULE)[:;]/i.test(s)
    if(!keep)return
    cap=/^DESCRIPTION[:;]/i.test(s)?2048:4096
    lines.push(s.slice(0,cap))

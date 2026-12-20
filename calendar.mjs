@@ -20,7 +20,7 @@ export function draw(c,t,[d,end],family){
  if(wide){
  R(795,0,10,h,'#e6ecef');F(838,89,'日別メモ',31,navy,700)
  let y=140
- if(t=='W8')for(let k=0;k<3;k++){let x=87+228*k;R(x,104,227,35,'#eaf0f4');F(x+14,128,['午前','午後','夜'][k],17,navy,700);F(x+76,128,['07:00 – 12:00','12:00 – 17:00','17:00 – 22:00'][k])}
+ if(t=='W8')for(let k=0;k<3;k++){let x=87+228*k;R(x,104,227,35,'#eaf0f4');F(x+14,128,['午前','午後','夜'][k],17,navy,700);F(x+76,128,['08:00 – 13:00','13:00 – 18:00','18:00 – 21:00'][k])}
  if(family&&t=='W8')F(1250,88,'緑の破線から右は家族用',18,green)
  for(let j=0;j<7;j++){
  let a=plus(d,j),b=j<5?152:90
@@ -29,7 +29,8 @@ export function draw(c,t,[d,end],family){
  for(let k=1;k<=(j<5?4:2);k++)L(907,y+k*32,1564,y+k*32)
  if(t=='W8')for(let k=0;k<3;k++){
  let x=87+228*k;L(x,y,x,y+b)
- for(let q=0;q<10;q++){let u=y+q*b/10;if(q)L(x+27,u,x+226,u,q%2?'#e4ebef':'#c7d5de');if(!(q%2))F(x+4,u+(j<5?13:10),7+k*5+q/2,j<5?12:10,muted)}
+ if(k===2){R(x+1,y+b*.6,225,b*.4,'#edf4ef');L(x,y+b*.6,x+226,y+b*.6,'#b4cec1');F(x+4,y+b*.6+15,'終日',13,green,700)}
+ for(let q=0;q<(k===2?6:10);q++){let u=y+q*b/10;if(q)L(x+27,u,x+226,u,q%2?'#e4ebef':'#c7d5de');if(!(q%2))F(x+4,u+(j<5?13:10),8+k*5+q/2,j<5?12:10,muted)}
  if(family){ctx.setLineDash([5,4]);L(x+143,y+2,x+143,y+b-2,green);ctx.setLineDash([])}
  }else{
  L(92,y+b/2,766,y+b/2)
@@ -73,7 +74,7 @@ export function openCalendar(fresh,commit,auto=null){
  if(auto){
   const {t,raw}=auto,pair=range(t,raw,1)[0],c=document.createElement('canvas')
   draw(c,t,pair,false)
-  return commit('new',1,types[t]+' '+date(pair[0]),async()=>({blob:await new Promise(r=>c.toBlob(r,'image/png')),name:t+'-'+date(pair[0])+'.png',wide:c.width>c.height}))
+  return commit('new',1,types[t]+' '+date(pair[0]),async()=>({blob:await new Promise(r=>c.toBlob(r,'image/png')),name:(t==='W8'?'W9':t)+'-'+date(pair[0])+'.png',wide:c.width>c.height}))
  }
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(750px,95vw);max-height:92dvh;overflow:auto;padding:16px;color:#203a54;border:1px solid #cbdbe4;border-radius:14px'
@@ -108,7 +109,7 @@ export function openCalendar(fresh,commit,auto=null){
  if(k)draw(preview,t,list[k],f)
  const blob=await new Promise(resolve=>preview.toBlob(resolve,'image/png'))
  if(!blob)throw Error('画像を作成できません。枚数を減らしてください')
- return {blob,name:t+'-'+date(list[k][0])+'.png',wide:preview.width>preview.height}
+ return {blob,name:(t==='W8'?'W9':t)+'-'+date(list[k][0])+'.png',wide:preview.width>preview.height}
  })
  dlg.close()
  }catch(e){close.disabled=form.querySelector('fieldset').disabled=false;update();status.textContent=e.message}

@@ -28,7 +28,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc19';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc20';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),settings);
@@ -95,7 +95,7 @@ window.TTStart=(()=>{
   function renderCalendars(){
    const entries=[]
    for(const n of h.notes())for(const [i,p] of (n.pages||[]).entries()){
-    const m=/^(W[1-68]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(p.background?.asset?.name)
+    const m=/^(W[1-689]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(p.background?.asset?.name)
     if(m)entries.push({n,p,i,day:m[2],type:m[1]})
    }
    entries.sort((a,b)=>b.day.localeCompare(a.day)||b.n.updatedAt-a.n.updatedAt)
@@ -113,7 +113,7 @@ window.TTStart=(()=>{
     const b=button('',()=>run(b,()=>h.calendarPage(n.id,p.id)))
     b.className='start-card calendar-entry'
     const sample=(p.texts||[]).map(x=>x.text).filter(Boolean).join('　').slice(0,100)
-    b.append(el('small','',day+'　'+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
+    b.append(el('small','',day+'　'+(type==='W8'?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
     cards.append(b)
    }
    calendarPanel.append(cards)
