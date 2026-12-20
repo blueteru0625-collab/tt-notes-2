@@ -76,13 +76,28 @@ export function inspectEvent(v,e){
  const close=add('button','閉じる');close.onclick=()=>box.close()
  box.onclose=()=>box.remove();document.body.append(box);box.showModal()
 }
+let sizeFactor
+export function eventScale(){
+ if(!sizeFactor){
+  try{sizeFactor=Number(globalThis.TTStorage?.getItem('tt_calendar_font'))}catch{}
+  if(![.8,.9,1,1.15,1.3,1.5].includes(sizeFactor))sizeFactor=1
+ }
+ return sizeFactor
+}
+export function setEventScale(factor){
+ sizeFactor=factor
+ try{globalThis.TTStorage?.setItem('tt_calendar_font',String(factor))}catch{}
+}
 export function paint(ctx,v,items,hits=[]){
+ const factor=eventScale()
  const {t,days,offset}=v
  function chip(x,y,w,h,label,event){
   hits.push({x,y,w,h,event})
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
-  const count=t==='W8'?Math.min(3,Math.max(1,Math.floor(h/14.6))):1
-  const pitch=Math.min(17,h/count),font=Math.max(1,Math.min(15,pitch-1))
+  ctx.fillStyle='#fff';ctx.fillRect(x+2,y,w-2,Math.min(1.35,h*.1))
+  ctx.fillStyle='#7499b6';ctx.fillRect(x,y+h-Math.min(1.35,h*.12),w,Math.min(1.35,h*.12))
+  const count=t==='W8'?Math.min(3,Math.max(1,Math.floor((h-1)/(factor>1?15*factor+1:14.6*factor)))):1
+  const pitch=Math.min(17*factor,(h-1)/count),font=Math.max(1,Math.min(15*factor,pitch-1))
   ctx.font=font+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
   const text=Array.from(label.replace(/\s+/g,' ').trim()),lines=[],available=Math.max(1,w-9)
   let i=0
@@ -191,7 +206,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc21')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc22')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -290,7 +305,7 @@ export function setup(getPage,getGeometry,button){
   try{
    const record=await calendarDB()
    if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc21')
+   const {restoreCalendar}=await import('./ics.mjs?v=rc22')
    if(session||busy)return
    session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
   }catch{alert('端末の予定を復元できません。ICSを再選択してください')}

@@ -1,5 +1,5 @@
-import {draw,range} from './calendar.mjs?v=rc21'
-import {paint,period,inspectEvent} from './outlook.mjs?v=rc21'
+import {draw,range} from './calendar.mjs?v=rc22'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc22'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind){
@@ -7,31 +7,51 @@ export function openPlanner(api,write,initial,saved,action,bind){
  const d=document.createElement('dialog')
  d.id='tt-planner'
  d.innerHTML=`<style>
- #tt-planner{box-sizing:border-box;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:1px solid #bdd0dd;border-radius:0;padding:14px;color:#213a55;background:#f5f8fb;overflow:auto}
- #tt-planner header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
- #tt-planner button,#tt-planner input[type=date]{background:white;border:1px solid #c9d8e3;border-radius:7px;padding:7px 11px;color:inherit;font:inherit;cursor:pointer}
- #tt-planner button.active{background:#213a55;color:white}
- #tt-planner section{display:grid;grid-template-columns:minmax(0,1fr) 285px;gap:12px;margin-top:10px}
- #tt-planner canvas{display:block;width:100%;height:auto;max-height:68dvh;object-fit:contain}
- #tt-planner aside{max-height:68dvh;overflow:auto;overflow-wrap:anywhere}
- #tt-planner aside button{text-align:left;width:100%;margin:2px 0;font-size:14px}
- @media(max-width:750px){#tt-planner section{display:block}#tt-planner{font-size:13px;padding:9px}}
- #tt-planner .scroll{overflow:auto;max-height:74dvh}
- #tt-planner .spread{position:relative;margin:auto;width:100%;max-width:104dvh}
- #tt-planner canvas{max-height:none}
- #tt-planner .spread.portrait{max-width:52dvh}
- #tt-planner .spread.large{width:150%;max-width:none;min-width:1050px}
- #tt-planner section.solo{display:block}
+ #tt-planner{box-sizing:border-box;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:0;color:#213a55;background:#edf2f6;overflow:hidden;font-size:14px}
+ #tt-planner[open]{display:flex;flex-direction:column}
+ #tt-planner header,#tt-planner footer,#tt-planner .pack{display:flex;align-items:center;gap:5px}
+ #tt-planner header,#tt-planner footer{position:relative;flex:none;padding:6px 10px;background:#fff;border-bottom:1px solid #cbd9e2;flex-wrap:wrap;gap:6px 12px}
+ #tt-planner footer{border-top:1px solid #cbd9e2;border-bottom:none;justify-content:flex-end;padding:3px 10px max(3px,env(safe-area-inset-bottom))}
+ #tt-planner button,#tt-planner input[type=date],#tt-planner select{background:white;border:1px solid #c9d8e3;border-radius:6px;padding:5px 9px;color:inherit;font:inherit;cursor:pointer;min-height:32px;white-space:nowrap}
+ #tt-planner button:hover{background:#e6eff6}
+ #tt-planner button.active{background:#213a55;color:white;border-color:#213a55}
+ #tt-planner section{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(245px,19vw,345px);gap:8px;padding:6px;min-height:0;flex:1;position:relative}
+ #tt-planner .scroll{height:100%;overflow:auto;min-height:0;min-width:0;scrollbar-gutter:stable both-edges}
+ #tt-planner .spread{position:relative;margin:auto;box-shadow:0 1px 5px #213a5529}
+ #tt-planner canvas{display:block;width:100%;height:auto}
+ #tt-planner aside{min-height:0;overflow:auto;overflow-wrap:anywhere;background:#f8fbfd;border:1px solid #dae4ed;border-radius:8px;padding:8px;font-size:var(--agenda-size,14px)}
+ #tt-planner aside h4{margin:10px 2px 6px}
+ #tt-planner aside button{text-align:left;width:100%;margin:2px 0;white-space:normal;line-height:1.5}
+ #tt-planner section.solo{grid-template-columns:minmax(0,1fr)}
  #tt-planner section.solo aside{display:none}
+ #tt-planner #options{position:absolute;right:10px;top:100%;z-index:10;width:min(360px,94vw);max-height:60dvh;overflow:auto;padding:14px;border:1px solid #bfd1df;border-radius:10px;background:white;box-shadow:0 8px 26px #233e5330;line-height:1.6}
+ #tt-planner #options:not([hidden]){display:grid;gap:9px}
+ #tt-planner #period{margin-right:auto;color:#47647c;font-size:13px}
+ #tt-planner .group{display:flex;border-radius:7px;background:#edf3f8;padding:2px}
+ #tt-planner .group button{border:0;background:transparent}
+ #tt-planner .group button.active{background:#213a55}
+ #tt-planner #minus,#tt-planner #plus{font-size:18px;line-height:1;padding:3px 10px}
+ #tt-planner #zoom{min-width:70px}
+ @media(max-width:900px){
+ #tt-planner{font-size:13px}#tt-planner header,#tt-planner footer{gap:4px;padding:4px}
+ #tt-planner button,#tt-planner select,#tt-planner input[type=date]{padding:4px 6px}
+ #tt-planner section{grid-template-columns:minmax(0,1fr);padding:3px}
+ #tt-planner aside{position:absolute;right:0;top:0;bottom:0;width:min(330px,90vw);box-shadow:-5px 0 15px #213a5520}
+ #tt-planner #period{display:none}#tt-planner .scroll{scrollbar-gutter:auto}
+ #tt-planner .pack{gap:3px}#tt-planner footer{justify-content:space-between}}
+ @media(max-width:520px){#tt-planner header strong{display:none}#tt-planner .group{order:3}#tt-planner #write{max-width:112px;overflow:hidden;text-overflow:ellipsis}}
  #tt-planner textarea{box-sizing:border-box;resize:none;background:transparent;color:#213a55;border:0;padding:0;font-family:sans-serif}
  #tt-planner textarea:focus{outline:1px solid #6796b2;background:#fffbed99}
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
  @media print{#tt-planner{display:none!important}}</style>
- <header><strong style="margin-right:auto">手帳　<span id="period"></span></strong><button id="zoom">拡大</button><button id="list">予定一覧</button><button id="write" class="active">書き込む</button><button id="close">戻る</button></header>
- <header><button id="prev">前へ</button><button id="today">今日</button><button id="next">次へ</button><input type="date" min="1001-01-01" max="9998-12-31"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></header>
- <header><button id="pick">ICSを選択</button><input type="file" accept=".ics" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output></header>
- <small>許可されたICSをドロップ可（128MBまで）。ICSの詳細はこのブラウザに保存。再取込で入替。日別メモは週間用紙と同期します。</small>
- <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>`
+ <header><strong>手帳</strong><div class="pack"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31"></div>
+ <div class="group"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></div>
+ <div class="pack" style="margin-left:auto"><button id="list">予定一覧</button><button id="ics">ICS ▾</button><button id="write" class="active">手書き</button><button id="close">戻る</button></div>
+ <div id="options" hidden><button id="pick">ICSを選択</button><input type="file" accept=".ics" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output>
+ <small>許可されたICSをドロップ可（128MBまで）。ICSの詳細はこのブラウザに保存。再取込で入替。日別メモは週間用紙と同期します。</small></div></header>
+ <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
+ <footer><span id="period"></span><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('[type=file]'),titles=q('[type=checkbox]')
  let pair,name,busy=false,hits=[]
@@ -41,9 +61,48 @@ export function openPlanner(api,write,initial,saved,action,bind){
   const u=spread.clientWidth/1600
   for(const a of ruled.children){a.style.fontSize=20*u+'px';a.style.lineHeight=32*u+'px'}
  }
- const observer=new ResizeObserver(scale);observer.observe(spread)
- q('#zoom').onclick=()=>{q('#zoom').textContent=spread.classList.toggle('large')?'全体表示':'拡大'}
- q('#list').textContent='一覧を隠す';q('#list').onclick=()=>{q('#list').textContent=q('section').classList.toggle('solo')?'一覧を表示':'一覧を隠す'}
+ const scroll=q('.scroll'),section=q('section'),opts=q('#options'),small=matchMedia('(max-width:900px)').matches
+ let zoom=1,fit='page'
+ function resize(){
+  if(!c.width||!scroll.clientWidth||!scroll.clientHeight)return
+  const ratio=c.width/c.height,base=Math.min(scroll.clientWidth,scroll.clientHeight*ratio)
+  const width=fit==='width'?scroll.clientWidth:fit==='height'?scroll.clientHeight*ratio:base*zoom
+  spread.style.width=Math.floor(width)+'px'
+  q('#zoom').textContent=fit==='page'?'標準':fit==='width'?'横合わせ':fit==='height'?'縦合わせ':Math.round(zoom*100)+'%'
+  scale()
+ }
+ const observer=new ResizeObserver(resize);observer.observe(scroll)
+ function change(mode,factor){
+  const old=spread.getBoundingClientRect().width||1,base=Math.min(scroll.clientWidth,scroll.clientHeight*c.width/c.height)||1
+  const x=(scroll.scrollLeft+Math.min(old,scroll.clientWidth)/2)/old
+  const y=(scroll.scrollTop+Math.min(spread.clientHeight,scroll.clientHeight)/2)/(spread.clientHeight||1)
+  zoom=mode==='custom'?Math.min(6,Math.max(.5,old/base*factor)):1
+  fit=mode;resize()
+  scroll.scrollLeft=x*spread.clientWidth-scroll.clientWidth/2
+  scroll.scrollTop=y*spread.clientHeight-scroll.clientHeight/2
+ }
+ q('#minus').onclick=()=>change('custom',.8)
+ q('#plus').onclick=()=>change('custom',1.25)
+ q('#zoom').onclick=()=>change('page')
+ q('#fit').onchange=e=>{if(e.target.value)change(e.target.value);e.target.value=''}
+ function listState(hide){
+  section.classList.toggle('solo',hide)
+  q('#list').classList.toggle('active',!hide)
+  q('#list').setAttribute('aria-pressed',String(!hide))
+  resize()
+ }
+ listState(small)
+ q('#list').onclick=()=>listState(!section.classList.contains('solo'))
+ q('#ics').onclick=()=>{opts.hidden=!opts.hidden}
+ d.addEventListener('pointerdown',e=>{if(!opts.contains(e.target)&&e.target!==q('#ics'))opts.hidden=true})
+ const font=q('#size')
+ font.value=String(eventScale())
+ function agendaSize(){d.style.setProperty('--agenda-size',14*Number(font.value)+'px')}
+ agendaSize()
+ font.onchange=()=>{
+  if(!valid()){font.value=String(eventScale());return}
+  setEventScale(Number(font.value));agendaSize();show();api.render(true)
+ }
  function valid(){if(d.querySelector('[data-pending]'))return false;const bad=d.querySelector('textarea:invalid');if(bad){bad.focus();bad.reportValidity();return false}return true}
  d.addEventListener('click',e=>{if(!e.target.closest('textarea')&&!valid()){e.preventDefault();e.stopImmediatePropagation()}},true)
  const report=s=>status.textContent=s
@@ -64,7 +123,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
    a.spellcheck=false;ruled.append(a);bind(a,iso(pair[0]),j)
   }
   scale()
-  hits=[];draw(c,t,pair,false);agenda.replaceChildren()
+  hits=[];draw(c,t,pair,false);resize();agenda.replaceChildren()
   q('#again').hidden=!api.handle;q('#clear').hidden=!api.info
   if(!busy)report(api.info||'ICS未読込')
   try{
@@ -89,7 +148,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
  }
  async function load(h,f){
   if(busy||!valid())return
-  busy=true
+  opts.hidden=false;busy=true
   try{if(await api.loadFile(h?await h.getFile():f,h,report)){busy=false;if(valid())show()}}
   catch{report('ファイルを再選択してください')}
   finally{busy=false}
@@ -126,7 +185,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
   const x=new Date(pair[0]);if(t[0]==='M')x.setUTCMonth(x.getUTCMonth()+n);else x.setUTCDate(x.getUTCDate()+n*({W:7,T:3,D:1}[t[0]]));go(iso(x))
  }
  q('#write').onclick=()=>{if(!busy){d.close();api.reveal();write(t,raw,q('#write').textContent==='旧用紙を開く'?name.replace(/^W9-/,'W8-'):name)}}
- d.oncancel=e=>{if(busy||!valid())e.preventDefault()}
+ d.oncancel=e=>{if(!opts.hidden){opts.hidden=true;e.preventDefault()}else if(busy||!valid())e.preventDefault()}
  q('#close').onclick=()=>{if(!busy)d.close()}
  d.onclose=()=>{observer.disconnect();d.remove()}
  if(!initial){raw=today();t='W8'}
