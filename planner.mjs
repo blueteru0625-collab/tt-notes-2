@@ -1,9 +1,11 @@
-import {draw,range} from './calendar.mjs?v=rc22'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc22'
+import {draw,range} from './calendar.mjs?v=rc23'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc23'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind){
  if(initial){t=initial.t;raw=iso(new Date(initial.first+32400000))}
+ let noMemo=false,weekdays=false
+ try{noMemo=globalThis.TTStorage?.getItem('tt_view_memo')==='off';weekdays=globalThis.TTStorage?.getItem('tt_view_days')==='5'}catch{}
  const d=document.createElement('dialog')
  d.id='tt-planner'
  d.innerHTML=`<style>
@@ -46,6 +48,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
  @media print{#tt-planner{display:none!important}}</style>
  <header><strong>手帳</strong><div class="pack"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31"></div>
  <div class="group"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></div>
+ <div class="pack"><select id="memoMode" aria-label="メモ表示"><option value="on">見開き</option><option value="off">メモなし</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">稼働日（月〜金）</option></select></div>
  <div class="pack" style="margin-left:auto"><button id="list">予定一覧</button><button id="ics">ICS ▾</button><button id="write" class="active">手書き</button><button id="close">戻る</button></div>
  <div id="options" hidden><button id="pick">ICSを選択</button><input type="file" accept=".ics" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output>
  <small>許可されたICSをドロップ可（128MBまで）。ICSの詳細はこのブラウザに保存。再取込で入替。日別メモは週間用紙と同期します。</small></div></header>
@@ -106,35 +109,65 @@ export function openPlanner(api,write,initial,saved,action,bind){
  function valid(){if(d.querySelector('[data-pending]'))return false;const bad=d.querySelector('textarea:invalid');if(bad){bad.focus();bad.reportValidity();return false}return true}
  d.addEventListener('click',e=>{if(!e.target.closest('textarea')&&!valid()){e.preventDefault();e.stopImmediatePropagation()}},true)
  const report=s=>status.textContent=s
+ const memoMode=q('#memoMode'),weekMode=q('#weekMode')
+ memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7'
+ memoMode.onchange=weekMode.onchange=()=>{
+  if(valid()){
+   noMemo=memoMode.value==='off';weekdays=weekMode.value==='5'
+   try{globalThis.TTStorage?.setItem('tt_view_memo',memoMode.value);globalThis.TTStorage?.setItem('tt_view_days',weekMode.value)}catch{}
+   show()
+  }else{memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7'}
+ }
  function show(){
+  const work=weekdays&&['W8','W1'].includes(t)
+  weekMode.hidden=!['W8','W1'].includes(t)
   date.value=raw
   for(const b of d.querySelectorAll('[data-t]'))b.classList.toggle('active',b.dataset.t===t)
   pair=range(t,raw,1)[0];name=(t==='W8'?'W9':t)+'-'+iso(pair[0])+'.png'
+  if(work){pair[1]=new Date(+pair[0]+4*86400000);if(raw>iso(pair[1]))date.value=raw=iso(pair[0])}
   const old=name.replace(/^W9-/,'W8-')
   if(!saved.has(name)&&old!==name&&saved.has(old))q('#write').textContent='旧用紙を開く'
   else q('#write').textContent=saved.has(name)?'手書き用紙を開く':'手書き用紙を作成'
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
   q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
   ruled.replaceChildren();spread.classList.toggle('portrait',!/^W[4568]$/.test(t))
-  if(t==='W8')for(let j=0;j<7;j++){
-   const a=document.createElement('textarea'),top=j<5?140+j*152:900+(j-5)*90
+  if(t==='W8'&&!noMemo)for(let j=0;j<(work?5:7);j++){
+   const a=document.createElement('textarea'),top=work?140+j*188:j<5?140+j*152:900+(j-5)*90
    a.setAttribute('aria-label',iso(new Date(+pair[0]+j*86400000))+' 日別メモ')
    a.style.cssText='position:absolute;left:56.875%;width:40.625%;top:'+top/11.2+'%;height:'+(j<5?128:64)/11.2+'%'
    a.spellcheck=false;ruled.append(a);bind(a,iso(pair[0]),j)
   }
   scale()
-  hits=[];draw(c,t,pair,false);resize();agenda.replaceChildren()
+  hits=[];draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1'})
+  const extra=!noMemo&&['W1','T1','D1','M1'].includes(t)
+  if(extra){
+   const copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0)
+   c.width=3200
+   const ctx=c.getContext('2d');ctx.drawImage(copy,0,0);ctx.scale(2,2)
+   ctx.fillStyle='#fffefa';ctx.fillRect(800,0,800,1120);ctx.fillStyle='#e6ecef';ctx.fillRect(795,0,10,1120)
+   ctx.fillStyle='#203a54';ctx.font='700 30px sans-serif';ctx.fillText('日別メモ',840,87)
+   const n=t==='W1'?(work?5:7):t==='T1'?3:1
+   const first=t==='M1'?new Date(raw+'T00:00:00Z'):pair[0]
+   for(let i=0;i<n;i++){
+    const day=new Date(+first+i*86400000),j=(day.getUTCDay()+6)%7,top=n===7?(i<5?140+i*152:900+(i-5)*90):140+i*940/n
+    ctx.fillStyle='#a2b7c4';ctx.fillRect(828,top,747,1)
+    ctx.fillStyle='#213a55';ctx.font='18px sans-serif';ctx.fillText((day.getUTCMonth()+1)+'/'+day.getUTCDate()+' '+ '月火水木金土日'[j],830,top+25)
+    const lines=j<5?4:2
+    ctx.fillStyle='#d3dee5'
+    for(let l=1;l<=lines;l++)ctx.fillRect(910,top+32*l,650,1)
+    const a=document.createElement('textarea')
+    a.setAttribute('aria-label',iso(day)+' 日別メモ')
+    a.style.cssText='position:absolute;left:56.875%;width:40.625%;top:'+top/11.2+'%;height:'+lines*32/11.2+'%'
+    ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j)
+   }
+  }
+  resize();agenda.replaceChildren()
   q('#again').hidden=!api.handle;q('#clear').hidden=!api.info
   if(!busy)report(api.info||'ICS未読込')
   try{
-   const v=period({asset:{name}}),items=api.events(v)
+   const v=period({asset:{name}});v.noMemo=noMemo||t==='D1';v.work=work;if(work)v.days=5
+   const items=api.events(v)
    paint(c.getContext('2d'),v,items,hits)
-   if(t!=='W8'){
-    const day=new Date(raw+'T00:00:00Z'),j=(day.getUTCDay()+6)%7
-    const a=document.createElement('textarea'),h=document.createElement('strong')
-    a.rows=j<5?4:2;a.placeholder='ここに直接入力';a.style.cssText='width:100%;font:15px/28px sans-serif;background:repeating-linear-gradient(white 0 27px,#c4d2de 27px 28px);margin:8px 0'
-    h.textContent=raw+'　日別メモ';agenda.append(h,a);bind(a,iso(new Date(+day-j*86400000)),j)
-   }
    if(!items.length)agenda.append('この期間に表示する予定はありません')
    const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0')
    let last=-1
@@ -169,12 +202,15 @@ export function openPlanner(api,write,initial,saved,action,bind){
   const hit=hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   if(hit)return inspectEvent(period({asset:{name}}),hit.event)
   let j
-  if(t==='M1'&&x>=32&&x<767&&y>=166&&y<1076){
+  if(t==='W1'&&x>=78&&x<764&&y>=120&&y<1055)j=Math.floor((x-78)*(weekdays?5:7)/686)
+  else if(t==='M1'&&x>=32&&x<767&&y>=166&&y<1076){
    const offset=(pair[0].getUTCDay()+6)%7,rows=Math.ceil((offset+pair[1].getUTCDate())/7)
    j=Math.floor((y-166)*rows/910)*7+Math.floor((x-32)/105)-offset
-  }else if(t==='W8'&&y>=140&&y<1080&&x>=0&&x<1600)j=y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90)
+  }else if(t==='W8'&&y>=140&&y<1080&&x>=0&&x<1600)j=weekdays?Math.floor((y-140)/188):y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90)
   else return
-  t='D1';go(iso(new Date(+pair[0]+j*86400000)))
+  const day=iso(new Date(+pair[0]+j*86400000))
+  if(t!=='M1'||noMemo||day===raw)t='D1'
+  go(day)
  }
  titles.onchange=()=>{api.titles=titles.checked;show()}
  for(const b of d.querySelectorAll('[data-t]'))b.onclick=()=>{t=b.dataset.t;show()}

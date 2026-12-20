@@ -96,7 +96,7 @@ export function paint(ctx,v,items,hits=[]){
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
   ctx.fillStyle='#fff';ctx.fillRect(x+2,y,w-2,Math.min(1.35,h*.1))
   ctx.fillStyle='#7499b6';ctx.fillRect(x,y+h-Math.min(1.35,h*.12),w,Math.min(1.35,h*.12))
-  const count=t==='W8'?Math.min(3,Math.max(1,Math.floor((h-1)/(factor>1?15*factor+1:14.6*factor)))):1
+  const count=Math.min(3,Math.max(1,Math.floor((h-1)/(factor>1?15*factor+1:14.6*factor))))
   const pitch=Math.min(17*factor,(h-1)/count),font=Math.max(1,Math.min(15*factor,pitch-1))
   ctx.font=font+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
   const text=Array.from(label.replace(/\s+/g,' ').trim()),lines=[],available=Math.max(1,w-9)
@@ -118,8 +118,9 @@ export function paint(ctx,v,items,hits=[]){
 
  }
  for(let j=0;j<days;j++){
-  const list=items.filter(e=>e.j===j),wideY=140+Math.min(5,j)*152+Math.max(0,j-5)*90,h=j<5?152:90
+  const list=items.filter(e=>e.j===j),wideY=v.work?140+j*188:140+Math.min(5,j)*152+Math.max(0,j-5)*90,h=v.work?188:j<5?152:90
   function stack(x,y,w,n,rows=list,height=20){
+   if(rows.length&&n>1)height=Math.min(54*factor,n*height/Math.min(n,rows.length))
    rows.slice(0,n).forEach((e,i)=>chip(x,y+i*height,w,height-1,i===n-1&&rows.length>n?'ほか '+(rows.length-n+1)+' 件':(e.all?'終日':clock(e.a))+' '+e.title,e))
   }
   function timeline(x,y,w,b,start,stop){
@@ -142,17 +143,18 @@ export function paint(ctx,v,items,hits=[]){
    if(group.length)flush()
   }
   if(t==='W8'&&!v.legacy){
-   timeline(116,wideY,198,h,480,780)
-   timeline(344,wideY,198,h,780,1080)
-   timeline(572,wideY,198,h*.6,1080,1260)
-   const all=list.filter(e=>e.all),limit=j<5?3:2,step=(h*.4-2)/limit
-   all.slice(0,limit).forEach((e,i)=>chip(578,wideY+h*.6+1+i*step,191,step-1,i===limit-1&&all.length>limit?'ほか '+(all.length-i)+' 件':e.title,e))
-   stack(829,wideY+43,75,1,list.filter(e=>!e.all&&(e.b<=480||e.a>=1260)))
+   const stepX=v.noMemo?496:228
+   timeline(116,wideY,stepX-30,h,480,780)
+   timeline(116+stepX,wideY,stepX-30,h,780,1080)
+   timeline(116+2*stepX,wideY,stepX-30,h*.6,1080,1260)
+   const all=list.filter(e=>e.all),limit=j<5?3:2,step=(h*.4-2)/Math.max(1,Math.min(limit,all.length))
+   all.slice(0,limit).forEach((e,i)=>chip(122+2*stepX,wideY+h*.6+1+i*step,stepX-37,step-1,i===limit-1&&all.length>limit?'ほか '+(all.length-i)+' 件':e.title,e))
+   stack(v.noMemo?25:829,wideY+(v.noMemo?69:43),v.noMemo?60:75,1,list.filter(e=>!e.all&&(e.b<=480||e.a>=1260)))
   }else if(t==='W8'){
    for(let k=0;k<3;k++)timeline(116+228*k,wideY,198,h,420+300*k,720+300*k)
    stack(829,wideY+43,75,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
   }else if(t==='W1'||t==='T1'||t==='D1'){
-   const w=t==='D1'?320:686/days,x=78+j*w
+   const w=t==='D1'&&!v.noMemo?320:686/days,x=78+j*w
    timeline(x,175,w,880,360,1320);stack(x+1,121,w-2,1,list.filter(e=>e.all||e.b<=360||e.a>=1320),17)
   }else if(t==='M3')stack(113,161+j*30,320,1,list,25)
   else if(t[0]==='M'){
@@ -206,7 +208,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc22')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc23')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -305,7 +307,7 @@ export function setup(getPage,getGeometry,button){
   try{
    const record=await calendarDB()
    if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc22')
+   const {restoreCalendar}=await import('./ics.mjs?v=rc23')
    if(session||busy)return
    session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
   }catch{alert('端末の予定を復元できません。ICSを再選択してください')}

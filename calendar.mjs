@@ -7,7 +7,9 @@ export function range(t,raw,count){
  const at=i=>m?new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+i,1)):plus(first,i*step)
  return Array.from({length:count},(_,i)=>[at(i),plus(at(i+1),-1)])
 }
-export function draw(c,t,[d,end],family){
+export function draw(c,t,[d,end],family,opts={}){
+ const work=opts.work&&['W8','W1'].includes(t),solo=opts.noMemo&&t==='W8',colWidth=solo?496:228
+ if(work)end=plus(d,4)
  const wide=/W[4568]/.test(t),w=wide?1600:800,h=1120
  c.width=w*2;c.height=h*2
  const ctx=c.getContext('2d');ctx.scale(2,2)
@@ -15,22 +17,22 @@ export function draw(c,t,[d,end],family){
  const R=(x,y,a,b,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,a,b)},L=(x,y,a,b,color=line)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke()},F=(x,y,v,z=16,color=navy,b=400)=>{ctx.fillStyle=color;ctx.font=b+' '+z+'px sans-serif';ctx.fillText(v,x,y)}
  R(0,0,w,h,'#fffefa');F(30,42,'TT  /  NOTES  2      •      '+t,17,muted,600)
  F(28,89,t[0]=='M'?d.getUTCFullYear()+'年 '+(d.getUTCMonth()+1)+'月':date(d)+(t[0]=='D'?'  '+'月火水木金土日'[wd(d)]:'  —  '+date(end)),32,navy,700)
- F(519,45,types[t],16,muted)
+ F(519,45,(solo?'週間・予定のみ':types[t])+(work?'　月〜金':''),16,muted)
  function memo(x,y,width,height,title='',todo=false){F(x,y+19,title,17,muted,600);for(let k=y+55;k<y+height;k+=34){L(x,k,x+width,k);if(todo)F(x,k-7,'□',18,muted)}}
  if(wide){
- R(795,0,10,h,'#e6ecef');F(838,89,'日別メモ',31,navy,700)
+ if(!solo){R(795,0,10,h,'#e6ecef');F(838,89,'日別メモ',31,navy,700)}
  let y=140
- if(t=='W8')for(let k=0;k<3;k++){let x=87+228*k;R(x,104,227,35,'#eaf0f4');F(x+14,128,['午前','午後','夜'][k],17,navy,700);F(x+76,128,['08:00 – 13:00','13:00 – 18:00','18:00 – 21:00'][k])}
+ if(t=='W8')for(let k=0;k<3;k++){let x=87+colWidth*k;R(x,104,colWidth-1,35,'#eaf0f4');F(x+14,128,['午前','午後','夜'][k],17,navy,700);F(x+76,128,['08:00 – 13:00','13:00 – 18:00','18:00 – 21:00'][k])}
  if(family&&t=='W8')F(1250,88,'緑の破線から右は家族用',18,green)
- for(let j=0;j<7;j++){
- let a=plus(d,j),b=j<5?152:90
- for(let x of [24,828]){if(j>=5)R(x,y,747,b,j==5?'#f2f7fc':'#fff4f1');L(x,y,x+747,y,'#91aab9')}
- F(32,y+40,day(a),30,col(a),700);F(42,y+66,'月火水木金土日'[j],18,col(a));F(838,y+31,label(a),18,col(a))
- for(let k=1;k<=(j<5?4:2);k++)L(907,y+k*32,1564,y+k*32)
+ for(let j=0;j<(work?5:7);j++){
+ let a=plus(d,j),b=work?188:j<5?152:90
+ for(let x of (solo?[24]:[24,828])){if(j>=5)R(x,y,solo?1551:747,b,j==5?'#f2f7fc':'#fff4f1');L(x,y,x+(solo?1551:747),y,'#91aab9')}
+ F(32,y+40,day(a),30,col(a),700);F(42,y+66,'月火水木金土日'[j],18,col(a));if(!solo)F(838,y+31,label(a),18,col(a))
+ if(!solo)for(let k=1;k<=(j<5?4:2);k++)L(907,y+k*32,1564,y+k*32)
  if(t=='W8')for(let k=0;k<3;k++){
- let x=87+228*k;L(x,y,x,y+b)
- if(k===2){R(x+1,y+b*.6,225,b*.4,'#edf4ef');L(x,y+b*.6,x+226,y+b*.6,'#b4cec1');F(x+4,y+b*.6+15,'終日',13,green,700)}
- for(let q=0;q<(k===2?6:10);q++){let u=y+q*b/10;if(q)L(x+27,u,x+226,u,q%2?'#e4ebef':'#c7d5de');if(!(q%2))F(x+4,u+(j<5?13:10),8+k*5+q/2,j<5?12:10,muted)}
+ let x=87+colWidth*k;L(x,y,x,y+b)
+ if(k===2){R(x+1,y+b*.6,colWidth-3,b*.4,'#edf4ef');L(x,y+b*.6,x+colWidth-2,y+b*.6,'#b4cec1');F(x+4,y+b*.6+15,'終日',13,green,700)}
+ for(let q=0;q<(k===2?6:10);q++){let u=y+q*b/10;if(q)L(x+27,u,x+colWidth-2,u,q%2?'#e4ebef':'#c7d5de');if(!(q%2))F(x+4,u+(j<5?13:10),8+k*5+q/2,j<5?12:10,muted)}
  if(family){ctx.setLineDash([5,4]);L(x+143,y+2,x+143,y+b-2,green);ctx.setLineDash([])}
  }else{
  L(92,y+b/2,766,y+b/2)
@@ -39,7 +41,7 @@ export function draw(c,t,[d,end],family){
  if(t=='W5'){L(465,u,465,u+b/2,green);F(475,u+21,'家族',14,green)}
  }}
  y+=b}
- for(let x of [24,828])L(x,y,x+747,y,navy)
+ for(let x of (solo?[24]:[24,828]))L(x,y,x+(solo?1551:747),y,navy)
  return
  }
  L(32,118,768,118,navy)
@@ -64,10 +66,10 @@ export function draw(c,t,[d,end],family){
  memo(32,135,735,150,'今日の予定');F(32,313,'ノート')
  for(let x=34;x<770;x+=22)for(let y=340;y<1090;y+=22)R(x,y,1.7,1.7,line)
  }else{
- let n=t=='W1'?7:t=='T1'?3:1,b=n==1?320:686/n
+ let n=t=='W1'?(work?5:7):t=='T1'?3:1,b=n==1&&!opts.noMemo?320:686/n
  for(let j=0;j<n;j++){let a=plus(d,j);F(84+j*b,158,label(a),18,col(a));L(78+j*b,175,78+j*b,1055)}
  for(let j=0;j<=32;j++){let y=175+j*27.5;if(!(j%2))F(38,y+5,6+j/2,15,muted);L(78,y,78+n*b,y,j%2?'#e8eef2':line)}
- if(n==1){memo(430,140,336,300,'ToDo',true);memo(430,465,336,610,'メモ')}
+ if(n==1&&!opts.noMemo){memo(430,140,336,300,'ToDo',true);memo(430,465,336,610,'メモ')}
  }
 }
 export function openCalendar(fresh,commit,auto=null){
