@@ -181,12 +181,57 @@
     if(n.pages.map(page=>C.bodyText(page)?.text||'').join('')!==text)throw Error('本文の改ページを確認できません。取り込みを中止しました。');
     n.pageIndex=0;
   }
-    async function openPlannerUI(){
+  function calPage(){
+    const bg=notePage()?.background,m=/^(W[1-68]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+    return m&&{bg,type:m[1],day:m[2]}
+  }
+  function calendarPoint(point){
+    const p=calPage();if(!p)return
+    const {bg,type}=p
+    return {...p,x:(point[0]-bg.x)/bg.w*(/^W[4568]$/.test(type)?1600:800),y:(point[1]-bg.y)/bg.h*1120}
+  }
+  function dailyMemo(pos){
+    const {bg,y,day}=pos,page=notePage(),note=current()
+    if(y<140||y>=1080||pos.x<828||pos.x>1575)return
+    const j=y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90),top=j<5?140+j*152:900+(j-5)*90
+    const lines=j<5?4:2,id='tt-day-'+j,old=page.texts?.find(a=>a.id===id)
+    const date=new Date(Date.parse(day)+j*86400000).toISOString().slice(0,10)
+    const dlg=document.createElement('dialog')
+    dlg.style.cssText='width:min(620px,94vw);padding:18px;color:#213a55;border:1px solid #b8ccdb;border-radius:12px'
+    dlg.innerHTML='<strong></strong><textarea style="width:100%;display:block;margin:12px 0;font:18px/32px sans-serif;background:repeating-linear-gradient(white 0 31px,#cbd7df 31px 32px);padding:0;border:0;resize:vertical"></textarea><p></p><button>キャンセル</button> <button class="primary-small">保存</button>'
+    document.body.append(dlg);dlg.querySelector('strong').textContent=date+'　日別メモ'
+    const a=dlg.querySelector('textarea'),[cancel,save]=dlg.querySelectorAll('button'),ctx=document.createElement('canvas').getContext('2d')
+    a.rows=lines;a.value=old?.text||'';a.maxLength=2000
+    const size=Math.min(20*bg.w/1600,21*bg.h/1120),width=650*bg.w/1600
+    ctx.font=size+'px sans-serif'
+    function check(){
+      let count=1,s=''
+      for(const ch of a.value){
+        if(ch==='\n'){count++;s='';continue}
+        if(s&&ctx.measureText(s+ch).width>width){count++;s=''}
+        s+=ch
+      }
+      save.disabled=count>lines
+      dlg.querySelector('p').textContent=count+' / '+lines+' 行'+(save.disabled?'　罫線に収まるよう短くしてください':'')
+    }
+    a.oninput=check;check();cancel.onclick=()=>dlg.close()
+    save.onclick=()=>{
+      check();if(save.disabled)return
+      if(current()!==note||notePage()!==page||page.background!==bg||note.deleted||page.texts?.find(t=>t.id===id)!==old){dlg.querySelector('p').textContent='用紙が変更されました。入力内容をコピーして開き直してください';return}
+      if(!old&&page.texts?.length>=1000){dlg.querySelector('p').textContent='文字枠の上限です';return}
+      beforeContentChange(['texts'])
+      page.texts=(page.texts||[]).filter(t=>t.id!==id)
+      if(a.value)page.texts.push({id,text:a.value,x:bg.x+910*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,size,width,lineHeight:32*bg.h/1120,color:'#213a55'})
+      scheduleSave(note);renderPage();dlg.close()
+    }
+    dlg.onclose=()=>dlg.remove();dlg.showModal();a.focus()
+  }
+  async function openPlannerUI(action){
     try{
       if(current())finishSheetText(true)
-      const mod=await import('./outlook.mjs?v=rc16')
+      const mod=await import('./outlook.mjs?v=rc17')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
-      const {openPlanner}=await import('./planner.mjs?v=rc16')
+      const {openPlanner}=await import('./planner.mjs?v=rc17')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       openPlanner(outlookView,async(t,raw,name)=>{
@@ -198,7 +243,7 @@
           }
           await calendarDialog(true,{t,raw})
         }catch{toast('用紙を開けませんでした')}
-      },startScreen?.active()?null:mod.period(notePage()?.background),saved)
+      },startScreen?.active()?null:mod.period(notePage()?.background),saved,action)
     }catch(e){console.error(e);toast('カレンダーを開けません。アプリを更新してください')}
   }
   async function calendarDialog(fresh,auto=null){
@@ -206,7 +251,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc16')
+      const {openCalendar}=await import('./calendar.mjs?v=rc17')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -345,7 +390,7 @@
   function renderPage(inkOnly=false,refreshLayers=false){
     if(startScreen?.active()||pinchControl?.active()||(drawing&&!drawing.shape&&!refreshLayers))return;
     const live=notePage(),page=selectionPreviewKeys&&live?{...live,strokes:live.strokes.filter(o=>!selectionPreviewKeys.has('strokes:'+o.id)),texts:(live.texts||[]).filter(o=>!selectionPreviewKeys.has('texts:'+o.id)),objects:(live.objects||[]).filter(o=>!selectionPreviewKeys.has('objects:'+o.id))}:live,layered=C.hasLayers(page);
-    if(!inkOnly){M?.renderBackground(page,geometry(),layered);outlookView?.render()}
+    if(!inkOnly){const bar=$('tt-calendar-nav');if(bar)bar.style.display=calPage()?'flex':'none';M?.renderBackground(page,geometry(),layered);outlookView?.render()}
     const c=$('ink-canvas');if(!c.width||!c.height)return;
     inkFrame||=document.createElement('canvas');
     if(inkFrame.width!==c.width)inkFrame.width=c.width;if(inkFrame.height!==c.height)inkFrame.height=c.height;
@@ -665,7 +710,7 @@
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&sheetEditing?.moveMode){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),t=sheetEditing.page.texts.find(t=>t.id===sheetEditing.id);if(t){if(t.x!==point[0]||t.y!==point[1])beforeSheetTextChange();t.x=point[0];t.y=point[1];sheetEditing.moveMode=false;$('sheet-text-editor')?.classList.remove('moving');$('sheet-text-move').setAttribute('aria-pressed','false');positionSheetEditor();scheduleSave(current());renderPage();}return;}
     // A deliberate tap starts the next free-text box; a slide only scrolls.
     // Existing text moves only through its explicit Move control.
-    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e);if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
+    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),pos=calendarPoint(point);if(pos&&/^W[4568]$/.test(pos.type)&&pos.x>=828){finishSheetText(true);dailyMemo(pos);return}if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='text'){
       inkRect=null;inkGeometry=null;const point=getCanvasCoords(e);finishSheetText();setTool('body');openSheetText(point,true);
     }
@@ -710,6 +755,10 @@
   }
   function onPointerDown(e){
     if(todoInput)return;
+    if(outlookView&&!drawing&&e.button===0&&!panMode&&(tool==='body'||e.pointerType==='mouse'&&tool==='pen')){
+      const pos=calendarPoint(getCanvasCoords(e)),show=pos&&outlookView.hit(pos.x,pos.y)
+      if(show){e.preventDefault();show();return}
+    }
     stopScrollMomentum();
     if(pinchControl?.active()||current()?.deleted)return;
     const shape=shapeTools.includes(tool)&&!panMode;
@@ -2266,6 +2315,10 @@
     svg.firstElementChild.setAttribute('points',C.calloutOutline(w,h).map(point=>point.join(',')).join(' '));
   }
   function openSheetText(point,body=false,objectId,options={}){
+    if(body&&/^W[4568]$/.test(calPage()?.type)&&!C.bodyText(notePage())?.text){
+      const pos=calendarPoint(point);if(pos&&point[1]!==0)dailyMemo(pos)
+      return
+    }
     if(body&&!bodyBuildState().ready){toast('アプリの更新が途中です。「設定・同期」の「アプリを更新」を押してから入力してください。');return;}
     finishSheetText();clearIdleTextToolbar();const page=notePage();if(!page)return;syncAbort?.abort();page.texts||=[];
     const ctx=$('ink-canvas').getContext('2d');
@@ -2830,6 +2883,11 @@
     row.append(dock.querySelector('.input-mode-switch'),dock.querySelector('.clipboard-controls'),$('input-mode-status'),navigation);dock.prepend(row);dock.append(toolbar);
     const controls=document.querySelector('.canvas-controls'),material=document.querySelector('.paper-material-controls');if(material){material.before($('canvas-options'));controls.append($('background-menu'));material.remove();}
     $('canvas-home').textContent='標準';$('canvas-home').title=paperDisplay?.enabled?'読みやすい標準サイズに戻す':'用紙を画面の横幅に合わせる';const fitMenu=document.createElement('details');fitMenu.className='workspace-menu fit-paper-menu';const fitArrow=document.createElement('summary');fitArrow.textContent='▼';fitArrow.setAttribute('aria-label','用紙の表示サイズ');const fitOptions=document.createElement('div');fitOptions.className='workspace-menu-panel';for(const [mode,label] of [['width','↔ 横合わせ'],['height','↕ 縦合わせ']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{fitMenu.open=false;fitPaper(mode);};fitOptions.append(b);}fitMenu.append(fitArrow,fitOptions);$('canvas-home').after(fitMenu);
+    const navCal=document.createElement('div');navCal.id='tt-calendar-nav';navCal.style.cssText='display:none;gap:4px;overflow:auto;padding:3px 8px;max-width:100%;flex:none;white-space:nowrap'
+    for(const [action,label] of [['prev','◀ 前'],['today','今日'],['next','次 ▶'],['M1','月'],['W8','週'],['T1','3日'],['D1','1日'],['view','日付・予定一覧']]){
+      const b=document.createElement('button');b.type='button';b.className='secondary-small';b.textContent=label;b.onclick=()=>openPlannerUI(action);navCal.append(b)
+    }
+    dock.append(navCal)
     const pageMenu=document.createElement('details');pageMenu.id='page-actions-menu';pageMenu.className='workspace-menu';
     const pageSummary=document.createElement('summary');pageSummary.textContent='ページ ▼';pageSummary.setAttribute('aria-label','ページの追加・削除・並べ替え');
     const pageOptions=document.createElement('div');pageOptions.className='workspace-menu-panel';
@@ -2838,7 +2896,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc16')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc17')).setup(notePage,geometry,outlook)
       outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}

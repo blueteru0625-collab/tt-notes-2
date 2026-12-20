@@ -56,9 +56,30 @@ export async function read(view,token,titles,signal){
  return items.sort((a,b)=>a.j-b.j||a.a-b.a)
 }
 const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0')
-export function paint(ctx,v,items){
+export function inspectEvent(v,e){
+ const box=document.createElement('dialog')
+ box.style.cssText='width:min(440px,90vw);max-height:80dvh;overflow:auto;border:1px solid #bccfdb;border-radius:14px;padding:20px;color:#213a55;white-space:pre-wrap;overflow-wrap:anywhere'
+ const add=(tag,s)=>{const a=document.createElement(tag);a.textContent=s;box.append(a);return a}
+ const fmt=ms=>new Date(ms+jst).toISOString().slice(0,16).replace('T',' ')
+ const info=e.detail
+ add('strong',e.start!=null?fmt(e.start)+' ～ '+fmt(e.end)+(e.all?'（終日・終了日を含まず）':''):iso(v.first+jst+e.j*day)+' '+(e.all?'終日':clock(e.a)+'–'+clock(e.b)))
+ function show(){
+  add('h3',info?.subject||e.title)
+  if(info?.place)add('p','場所　'+info.place)
+  if(info?.body)add('p',info.body+(info.body.length>=2020?'…（冒頭のみ）':''))
+  if(!info?.body&&!info?.place)add('p','場所・説明の情報はありません。')
+ }
+ if(info&&(info.private||e.title==='予定あり')){
+  const b=add('button',info.private?'非公開の内容を今回だけ表示':'この予定の詳細を表示')
+  b.style.display='block';b.style.margin='16px 0';b.onclick=()=>{b.remove();show();box.append(close)}
+ }else show()
+ const close=add('button','閉じる');close.onclick=()=>box.close()
+ box.onclose=()=>box.remove();document.body.append(box);box.showModal()
+}
+export function paint(ctx,v,items,hits=[]){
  const {t,days,offset}=v
- function chip(x,y,w,h,label){
+ function chip(x,y,w,h,label,event){
+  hits.push({x,y,w,h,event})
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
   ctx.font=Math.min(15,h-1)+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
   while(label.length>1&&ctx.measureText(label).width>w-9)label=label.slice(0,-2)+'…'
@@ -67,19 +88,19 @@ export function paint(ctx,v,items){
  for(let j=0;j<days;j++){
   const list=items.filter(e=>e.j===j),wideY=140+Math.min(5,j)*152+Math.max(0,j-5)*90,h=j<5?152:90
   function stack(x,y,w,n,rows=list,height=20){
-   rows.slice(0,n).forEach((e,i)=>chip(x,y+i*height,w,height-1,i===n-1&&rows.length>n?'ほか '+(rows.length-n+1)+' 件':(e.all?'終日':clock(e.a))+' '+e.title))
+   rows.slice(0,n).forEach((e,i)=>chip(x,y+i*height,w,height-1,i===n-1&&rows.length>n?'ほか '+(rows.length-n+1)+' 件':(e.all?'終日':clock(e.a))+' '+e.title,e))
   }
   function timeline(x,y,w,b,start,stop){
    const a=list.filter(e=>!e.all&&e.b>start&&e.a<stop)
    for(const e of a){
     const same=a.filter(r=>e.a<r.b&&e.b>r.a),l=w/same.length
     const top=(Math.max(e.a,start)-start)*b/(stop-start),bottom=(Math.min(e.b,stop)-start)*b/(stop-start)
-    chip(x+l*same.indexOf(e),y+top,l-1,Math.max(3,bottom-top-.5),e.title)
+    chip(x+l*same.indexOf(e),y+top,l-1,Math.max(3,bottom-top-.5),e.title,e)
    }
   }
   if(t==='W8'){
    for(let k=0;k<3;k++)timeline(116+228*k,wideY,113,h,420+300*k,720+300*k)
-   stack(915,wideY+3,350,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
+   stack(829,wideY+43,75,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
   }else if(t==='W1'||t==='T1'||t==='D1'){
    const w=t==='D1'?320:686/days,x=78+j*w
    timeline(x,175,w,880,360,1320);stack(x+1,121,w-2,1,list.filter(e=>e.all||e.b<=360||e.a>=1320),17)
@@ -122,7 +143,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc16')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc17')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -136,7 +157,7 @@ export function setup(getPage,getGeometry,button){
  input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
  picker.ondragover=e=>{e.preventDefault();e.stopPropagation()}
  picker.ondrop=e=>{e.preventDefault();e.stopPropagation();loadFile(e.dataTransfer.files[0])}
- const layer=document.createElement('canvas')
+ const hits=[];const layer=document.createElement('canvas')
  layer.id='tt-outlook-overlay'
  layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0'
  layer.setAttribute('aria-hidden','true');document.getElementById('background-canvas').after(layer)
@@ -151,10 +172,10 @@ export function setup(getPage,getGeometry,button){
   rows.replaceChildren()
   const v=period(getPage()?.background)
   if(v&&enabled&&dlg.open)for(const e of items){
-   const row=document.createElement('div');row.style.padding='5px 0';row.textContent=iso(v.first+jst+e.j*day).slice(5)+'　'+(e.all?'終日':clock(e.a)+'–'+clock(e.b))+'　'+e.title;rows.append(row)
+   const row=document.createElement('button');row.onclick=()=>inspectEvent(v,e);row.style.padding='5px 0';row.textContent=iso(v.first+jst+e.j*day).slice(5)+'　'+(e.all?'終日':clock(e.a)+'–'+clock(e.b))+'　'+e.title;rows.append(row)
   }
  }
- function clear(){job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
+ function clear(){hits.length=0;job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
  function stop(msg='切断しました'){version++;handle=null;loadedAt="";feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
@@ -162,7 +183,7 @@ export function setup(getPage,getGeometry,button){
   const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=/W[4568]/.test(v.t)?1600:800
   layer.width=Math.min(3200,document.getElementById('ink-canvas').width);layer.height=Math.min(3200,document.getElementById('ink-canvas').height)
   const ctx=layer.getContext('2d'),x=layer.width*g.zoom/g.w,y=layer.height*g.zoom/g.h
-  ctx.setTransform(x*bg.w/w,0,0,y*bg.h/1120,x*(bg.x-g.x),y*(bg.y-g.y));paint(ctx,v,items)
+  ctx.setTransform(x*bg.w/w,0,0,y*bg.h/1120,x*(bg.x-g.x),y*(bg.y-g.y));hits.length=0;paint(ctx,v,items,hits)
  }
  function render(force=false){
   if(!enabled)return
@@ -208,5 +229,9 @@ export function setup(getPage,getGeometry,button){
  window.addEventListener('pagehide',()=>stop())
  setInterval(()=>{if(enabled&&!session?.local&&!document.hidden)render(true)},300000)
  update('ICSはMicrosoftへの接続不要です。')
- return {open,render,loadFile,forget:()=>stop('予定を消去しました'),get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ return {hit(x,y){
+  const v=period(getPage()?.background)
+  const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
+  return h?()=>inspectEvent(v,h.event):null
+ },open,render,loadFile,forget:()=>stop('予定を消去しました'),get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

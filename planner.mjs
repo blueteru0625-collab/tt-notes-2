@@ -1,8 +1,8 @@
-import {draw,range} from './calendar.mjs?v=rc16'
-import {paint,period} from './outlook.mjs?v=rc16'
+import {draw,range} from './calendar.mjs?v=rc17'
+import {paint,period,inspectEvent} from './outlook.mjs?v=rc17'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
-export function openPlanner(api,write,initial,saved){
+export function openPlanner(api,write,initial,saved,action){
  if(initial){t=initial.t;raw=iso(new Date(initial.first+32400000))}
  const d=document.createElement('dialog')
  d.id='tt-planner'
@@ -24,7 +24,7 @@ export function openPlanner(api,write,initial,saved){
  <section><canvas></canvas><aside></aside></section>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('[type=file]'),titles=q('[type=checkbox]')
- let pair,name,busy=false
+ let pair,name,busy=false,hits=[]
  titles.checked=api.titles
  const report=s=>status.textContent=s
  function show(){
@@ -33,12 +33,12 @@ export function openPlanner(api,write,initial,saved){
   pair=range(t,raw,1)[0];name=t+'-'+iso(pair[0])+'.png'
   q('#write').textContent=saved.has(name)?'書き込みを開く':'書き込む'
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
-  draw(c,t,pair,false);agenda.replaceChildren()
+  hits=[];draw(c,t,pair,false);agenda.replaceChildren()
   q('#again').hidden=!api.handle;q('#clear').hidden=!api.info
   if(!busy)report(api.info||'ICS未読込')
   try{
    const v=period({asset:{name}}),items=api.events(v)
-   paint(c.getContext('2d'),v,items)
+   paint(c.getContext('2d'),v,items,hits)
    if(!items.length)agenda.textContent='この期間に表示する予定はありません'
    const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0')
    let last=-1
@@ -46,7 +46,7 @@ export function openPlanner(api,write,initial,saved){
     const day=iso(new Date(+pair[0]+e.j*86400000))
     if(last!==e.j){const h=document.createElement('h4');h.textContent=day;agenda.append(h);last=e.j}
     const b=document.createElement('button');b.textContent=(e.all?'終日':hm(e.a)+'–'+hm(e.b))+' '+e.title
-    b.onclick=()=>{t='D1';raw=day;show()};agenda.append(b)
+    b.onclick=()=>inspectEvent(v,e);agenda.append(b)
    }
   }catch(err){agenda.textContent=err.message}
  }
@@ -70,6 +70,8 @@ export function openPlanner(api,write,initial,saved){
  c.onclick=e=>{
   const box=c.getBoundingClientRect(),scale=Math.min(box.width/c.width,box.height/c.height)
   const x=(e.clientX-box.left-box.width/2)/scale/2+c.width/4,y=(e.clientY-box.top-box.height/2)/scale/2+560
+  const hit=hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
+  if(hit)return inspectEvent(period({asset:{name}}),hit.event)
   let j
   if(t==='M1'&&x>=32&&x<767&&y>=166&&y<1076){
    const offset=(pair[0].getUTCDay()+6)%7,rows=Math.ceil((offset+pair[1].getUTCDate())/7)
@@ -91,4 +93,6 @@ export function openPlanner(api,write,initial,saved){
  q('#close').onclick=()=>{if(!busy)d.close()}
  d.onclose=()=>d.remove()
  d.showModal();show()
+ if(['prev','today','next'].includes(action))q('#'+action).click()
+ if(['M1','W8','T1','D1'].includes(action)){t=action;show()}
 }

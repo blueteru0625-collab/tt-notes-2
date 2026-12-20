@@ -29,7 +29,7 @@ export function snapshot(raw){
     const head=line.slice(0,i),k=head.split(';')[0].toUpperCase(),val=line.slice(i+1)
     if(k==='EXDATE')for(const x of val.split(','))exclude.add(time(x,head))
     if(k==='RDATE'||k==='EXRULE')throw Error()
-    if(['UID','SEQUENCE','STATUS','TRANSP','CLASS','SUMMARY','X-MICROSOFT-CDO-BUSYSTATUS','RRULE','DURATION'].includes(k))p.set(k,val)
+    if(['UID','SEQUENCE','STATUS','TRANSP','CLASS','LOCATION','DESCRIPTION','SUMMARY','X-MICROSOFT-CDO-BUSYSTATUS','RRULE','DURATION'].includes(k))p.set(k,val)
     if(['DTSTART','DTEND','RECURRENCE-ID'].includes(k))p.set(k,[val,head])
    }
    const id=p.get('UID')||'#'+total,rec=p.get('RECURRENCE-ID'),rid=rec?time(...rec):'',key=JSON.stringify([id,rid])
@@ -40,6 +40,8 @@ export function snapshot(raw){
    const start=time(...p.get('DTSTART')),all=p.get('DTSTART')[0].length===8
    const length=p.has('DTEND')?time(...p.get('DTEND'))-start:p.has('DURATION')?duration(p.get('DURATION')):all?D:1800000
    if(!(length>0&&length<=366*D))throw Error()
+   const field=k=>(p.get(k)||'').replace(/\\[nN]/g,'\n').replace(/\\([,;\\])/g,'$1')
+   const detail={subject:field('SUMMARY'),place:field('LOCATION'),body:field('DESCRIPTION'),private:!/^(PUBLIC|NORMAL)$/i.test(p.get('CLASS')||'PUBLIC')}
    const title=/^PUBLIC$/i.test(p.get('CLASS')||'PUBLIC')?(p.get('SUMMARY')||'').slice(0,160).replace(/\\[nN]/g,' ').replace(/\\([,;\\])/g,'$1'):''
    const rule=p.get('RRULE')
    let repeat=null
@@ -50,7 +52,7 @@ export function snapshot(raw){
     if(!Number.isInteger(interval)||interval<1||wk<0||days?.includes(-1)||!(count>0))throw Error()
     repeat={weekly:q.FREQ==='WEEKLY',interval,wk,days,count,until:q.UNTIL?time(q.UNTIL)+(q.UNTIL.length===8?D-1:0):Infinity}
    }
-   events.set(key,{seq,id,rec:!!rec,start,length,exclude,title,all,repeat})
+   events.set(key,{seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
   }catch{skipped++}
  }
  if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
@@ -74,7 +76,7 @@ export function snapshot(raw){
     if(start+e.length<=v.first||e.exclude.has(start)||!e.rec&&exceptions.has(JSON.stringify([e.id,start])))continue
     for(let j=Math.max(0,Math.floor((start-v.first)/D));j<v.days&&v.first+j*D<start+e.length;j++){
      const base=v.first+j*D
-     items.push({j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:titles&&e.title||'予定あり'})
+     items.push({detail:e.detail,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:titles&&e.title||'予定あり'})
     }
    }
   }
@@ -88,18 +90,19 @@ export async function loadSnapshot(file,progress=()=>{}){
  const prefix=new Uint8Array(await file.slice(0,4).arrayBuffer())
  const decoder=new TextDecoder(prefix[0]===255&&prefix[1]===254?'utf-16le':prefix[0]===254&&prefix[1]===255?'utf-16be':'utf-8')
  const lines=[]
- let buf='',drop=false,keep=false,size=0
+ let cap=4096;let buf='',drop=false,keep=false,size=0
  function line(s){
   if(/^[ \t]/.test(s)){
-   if(keep&&lines.at(-1).length<4096)lines[lines.length-1]+=s.slice(1,4096)
+   if(keep&&lines.at(-1).length<cap)lines[lines.length-1]+=s.slice(1,1+cap-lines.at(-1).length)
    else return
   }else{
-   keep=/^(?:BEGIN|END|UID|SEQUENCE|STATUS|TRANSP|CLASS|SUMMARY|X-MICROSOFT-CDO-BUSYSTATUS|RRULE|DURATION|DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE|EXRULE)[:;]/i.test(s)
+   keep=/^(?:BEGIN|END|UID|SEQUENCE|STATUS|TRANSP|CLASS|LOCATION|DESCRIPTION|SUMMARY|X-MICROSOFT-CDO-BUSYSTATUS|RRULE|DURATION|DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE|EXRULE)[:;]/i.test(s)
    if(!keep)return
-   lines.push(s.slice(0,4096))
+   cap=/^DESCRIPTION[:;]/i.test(s)?2048:4096
+   lines.push(s.slice(0,cap))
   }
   size+=Math.min(s.length,4096)
-  if(size>24*1024*1024||lines.length>700000)throw Error('予定の件数が多いため期間を短くしてください')
+  if(size>96*1024*1024||lines.length>700000)throw Error('予定の件数が多いため期間を短くしてください')
  }
  const chunk=512*1024
  for(let offset=0;offset<file.size;offset+=chunk){
