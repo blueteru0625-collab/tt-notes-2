@@ -98,22 +98,51 @@ export function setup(getPage,getGeometry,button){
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(500px,94vw);max-height:90dvh;overflow:auto;padding:18px;border:1px solid #bed2df;border-radius:12px;color:#203a54'
  dlg.innerHTML=`<div style="display:grid;gap:10px"><div class="dialog-head"><h2>Outlook 予定表</h2><button type="button" aria-label="閉じる">×</button></div>
- <small>社内で許可された場合に接続してください。選択中のカレンダー用紙に日本時間で表示します。予定はメモ・Drive・PDFには保存しません。手書きや入力した内容は通常どおり同期されます。</small>
+ <small>社内で利用が許可された予定表のみ使用してください。選択中のカレンダー用紙に日本時間で表示します。予定はメモ・Drive・PDFには保存しません。手書きや入力した内容は通常どおり同期されます。</small>
  <label>ディレクトリ（テナント）ID<input style="width:100%" autocomplete="off"></label>
  <label>アプリケーション（クライアント）ID<input style="width:100%" autocomplete="off"></label>
- <label><input type="checkbox"> 件名も取得する（非公開は「予定あり」）</label>
+ <label><input type="checkbox"> 件名を表示する（非公開は「予定あり」）</label>
  <button class="primary-small">Microsoft 365 に接続</button>
  <div><button>非表示</button> <button>更新</button> <button>切断</button></div>
  <output role="status"></output><div style="max-height:24vh;overflow:auto;font-size:14px"></div></div>`
  document.body.append(dlg)
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
+ const picker=document.createElement('div')
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>端末内で一時表示。再選択で全件置換、再読み込みで消去。日本時間・UTC、単発・毎日・毎週に対応。自動更新なし。</small>`
+ const input=picker.querySelector('input')
+ const direct=document.createElement('details')
+ direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
+ tenant.parentElement.before(picker,direct)
+ direct.append(tenant.parentElement,client.parentElement,login)
+ const feedback=document.createElement('small');picker.append(feedback)
+ let version=0
+ async function loadFile(file){
+  if(!file||busy||session&&!session.local)return
+  const id=++version
+  feedback.textContent='確認中…'
+  try{
+   if(!/\.ics$/i.test(file.name)||file.size>5242880)throw Error('5MB以下のICSファイルを選択してください')
+   const {snapshot}=await import('./ics.mjs?v=rc15')
+   const local=snapshot(await file.text())
+   if(id!==version||busy||session&&!session.local)return
+   const v=period(getPage()?.background)
+   if(v)local.view(v,false)
+   session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true)
+  }catch(e){if(id===version)feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'')}
+ }
+ input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
+ picker.ondragover=e=>{e.preventDefault();e.stopPropagation()}
+ picker.ondrop=e=>{e.preventDefault();e.stopPropagation();loadFile(e.dataTransfer.files[0])}
  const layer=document.createElement('canvas')
  layer.id='tt-outlook-overlay'
  layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0'
  layer.setAttribute('aria-hidden','true');document.getElementById('background-canvas').after(layer)
  let session,enabled=false,items=[],key='',job,timer,expiry,busy=false
  function update(msg){
+  input.disabled=busy||!!session&&!session.local
+  refresh.textContent=session?.local?'ファイルを再選択':'更新'
+  disconnect.textContent=session?.local?'予定を消去':'切断'
   status.textContent=msg;button.textContent='Outlook 予定表'+(enabled?' ●':'')
   toggle.textContent=enabled?'非表示':'表示';toggle.disabled=!session;refresh.disabled=!enabled
   disconnect.disabled=!session;login.disabled=busy||!!session;tenant.disabled=client.disabled=busy||!!session
@@ -124,7 +153,7 @@ export function setup(getPage,getGeometry,button){
   }
  }
  function clear(){job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
- function stop(msg='切断しました'){clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
+ function stop(msg='切断しました'){version++;feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
   if(!enabled||!v||!items.length||document.hidden)return
@@ -140,6 +169,12 @@ export function setup(getPage,getGeometry,button){
   if(!force&&id===key){if(items.length&&layer.dataset.geo!==JSON.stringify([p.background,getGeometry()]))show();return}
   key=id;clear()
   if(!v)return update('新規手帳または末尾に追加したカレンダー用紙を開いてください。移動できる図は対象外です。')
+  if(session.local){
+   if(document.hidden)return update('一時非表示')
+   try{items=session.local.view(v,titles.checked);show();update('ICS・この期間 '+items.length+' 件（日別）'+(session.local.skipped?' ／ 未対応・形式不明 '+session.local.skipped+' 件あり。元の予定表も確認してください。':''))}
+   catch(e){update(e.message)}
+   return
+  }
   if(document.hidden||!navigator.onLine||window.SumiOffline?.localOnly)return update('オンラインで再表示してください')
   update('取得中…')
   const request=job=new AbortController()
@@ -163,13 +198,13 @@ export function setup(getPage,getGeometry,button){
  }
  toggle.onclick=()=>{enabled=!enabled;if(enabled)render(true);else{clear();update('非表示')}} 
  titles.onchange=()=>{if(enabled)render(true)}
- refresh.onclick=()=>render(true);disconnect.onclick=()=>stop()
+ refresh.onclick=()=>session?.local?input.click():render(true);disconnect.onclick=()=>stop(session?.local?'予定を消去しました':'切断しました')
  close.onclick=()=>dlg.close();dlg.onclose=()=>rows.replaceChildren()
  const open=()=>{dlg.showModal();update(status.textContent)}
  document.addEventListener('visibilitychange',()=>render(true))
  window.addEventListener('online',()=>render(true));window.addEventListener('offline',()=>render(true))
  window.addEventListener('pagehide',()=>stop())
- setInterval(()=>{if(enabled&&!document.hidden)render(true)},300000)
- update('未接続。認証はこの画面を開いている間のみ有効です。')
+ setInterval(()=>{if(enabled&&!session?.local&&!document.hidden)render(true)},300000)
+ update('ICSはMicrosoftへの接続不要です。')
  return {open,render}
 }
