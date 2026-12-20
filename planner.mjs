@@ -1,5 +1,5 @@
-import {draw,range} from './calendar.mjs?v=rc18'
-import {paint,period,inspectEvent} from './outlook.mjs?v=rc18'
+import {draw,range} from './calendar.mjs?v=rc19'
+import {paint,period,inspectEvent} from './outlook.mjs?v=rc19'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind){
@@ -28,7 +28,7 @@ export function openPlanner(api,write,initial,saved,action,bind){
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
  @media print{#tt-planner{display:none!important}}</style>
  <header><strong style="margin-right:auto">手帳　<span id="period"></span></strong><button id="zoom">拡大</button><button id="list">予定一覧</button><button id="write" class="active">書き込む</button><button id="close">戻る</button></header>
- <header><button id="prev">前へ</button><button id="today">今日</button><button id="next">次へ</button><input type="date" min="1001-01-01" max="9998-12-31"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="T1">3日</button><button data-t="D1">1日</button></header>
+ <header><button id="prev">前へ</button><button id="today">今日</button><button id="next">次へ</button><input type="date" min="1001-01-01" max="9998-12-31"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></header>
  <header><button id="pick">ICSを選択</button><input type="file" accept=".ics" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名</label><output role="status"></output></header>
  <small>許可されたICSをドロップ可（128MBまで）。ICSの詳細はこのブラウザに保存。再取込で入替。日別メモは週間用紙と同期します。</small>
  <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>`
@@ -130,5 +130,5 @@ export function openPlanner(api,write,initial,saved,action,bind){
  if(!initial){raw=today();t='W8'}
  d.showModal();show()
  if(['prev','today','next'].includes(action))q('#'+action).click()
- if(['M1','W8','T1','D1'].includes(action)){t=action;show()}
+ if(['M1','W1','W8','T1','D1'].includes(action)){t=action;show()}
 }

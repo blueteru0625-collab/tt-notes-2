@@ -238,10 +238,10 @@
   async function openPlannerUI(action){
     try{
       if(current())finishSheetText(true)
-      const mod=await import('./outlook.mjs?v=rc18')
+      const mod=await import('./outlook.mjs?v=rc19')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
-      const {openPlanner}=await import('./planner.mjs?v=rc18')
+      const {openPlanner}=await import('./planner.mjs?v=rc19')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       await openPlanner(outlookView,async(t,raw,name)=>{
@@ -287,7 +287,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc18')
+      const {openCalendar}=await import('./calendar.mjs?v=rc19')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -2932,7 +2932,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc18')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc19')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3224,6 +3224,12 @@
   function installStartScreen(sidebarActions){
     const visible=id=>{const n=notes.get(id);return !!n&&!n.deleted&&n.kind!=='folder'&&!hiddenHere.has(id);};
     startScreen=window.TTStart.init({
+      planner:openPlannerUI,calendarPage:async(id,pageId)=>{
+        if(await selectNote(id)){
+          const index=notes.get(id)?.pages.findIndex(p=>p.id===pageId)
+          if(index>=0)await switchPage(index)
+        }
+      },
       notes:()=>[...notes.values()].filter(n=>visible(n.id)),
       device:()=>visible(lastEditedHere)?{id:lastEditedHere,edited:true}:{id:window.TTStorage.getItem('suminote_active')||'',edited:false},
       cloud:()=>cloudRecent,

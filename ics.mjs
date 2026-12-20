@@ -1,10 +1,10 @@
-// Calendar snapshots only. Never dereference URLs or retain DESCRIPTION, ATTACH or attendees.
+// Calendar snapshots only. Never dereference URLs or retain ATTACH or attendees.
 const D=86400000,J=32400000,week=['SU','MO','TU','WE','TH','FR','SA']
 function time(value,param=''){
  const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(value)
  if(!m)throw Error()
  const zone=/TZID="?([^";]+)/i.exec(param)?.[1]
- if(zone&&!m[7]&&!/^(Tokyo Standard Time|Asia\/Tokyo|Japan|JST|UTC|Etc\/UTC|Osaka, Sapporo, Tokyo)$/i.test(zone))throw Error()
+ if(zone&&m[4]&&!m[7]&&!/^(Tokyo Standard Time|Tokyo Standard Time 2|Asia\/Tokyo|Japan|JST|UTC|Etc\/UTC|Osaka, Sapporo, Tokyo)$/i.test(zone))throw Error()
  const t=Date.UTC(+m[1],m[2]-1,+m[3],+m[4]||0,+m[5]||0,+m[6]||0)
  if(new Date(t).getUTCDate()!=m[3]||+m[2]>12||+m[2]<1||+m[4]>23||+m[5]>59||+m[6]>59)throw Error()
  return t-(m[7]||/^(Etc\/)?UTC$/i.test(zone)?0:J)
@@ -14,31 +14,79 @@ function duration(s){
  if(!m)throw Error()
  return (+m[1]||0)*7*D+(+m[2]||0)*D+(+m[3]||0)*3600000+(+m[4]||0)*60000+(+m[5]||0)*1000
 }
+function monthRule(q){
+ const nums=(key,max,negative=false)=>{
+  if(!q[key])return []
+  const list=q[key].split(',').map(Number)
+  if(list.some(x=>!Number.isInteger(x)||!x||Math.abs(x)>max||!negative&&x<0))throw Error()
+  return list
+ }
+ const byday=(q.BYDAY?q.BYDAY.split(','):[]).map(s=>{
+  const m=/^([+-]?[1-5])?(SU|MO|TU|WE|TH|FR|SA)$/.exec(s)
+  if(!m)throw Error()
+  return [week.indexOf(m[2]),Number(m[1]||0)]
+ })
+ const yearly=q.FREQ==='YEARLY'
+ if(yearly&&!q.BYMONTH&&(byday.length||q.BYMONTHDAY))throw Error()
+ return {yearly,byday,months:nums('BYMONTH',12),dates:nums('BYMONTHDAY',31,true),positions:nums('BYSETPOS',366,true)}
+}
+function* monthDates(e,r,first,last){
+ const d=new Date(e.start+J),year=d.getUTCFullYear(),month=d.getUTCMonth(),m=r.month
+ const startIndex=year*12+month,step=r.interval*(m.yearly?12:1)
+ const near=new Date(first-e.length+J)
+ const skip=r.count===Infinity?Math.max(0,Math.floor((near.getUTCFullYear()*12+near.getUTCMonth()-startIndex)/step)-1):0
+ let count=0
+ for(let i=skip;i<120000;i++){
+  const idx=startIndex+i*step,y=Math.floor(idx/12),mo=idx%12
+  if(Date.UTC(y,m.yearly?0:mo,1)-J>=last||Date.UTC(y,0,1)-J>r.until)return
+  const list=[]
+  for(const k of m.yearly&&m.months.length?[...new Set(m.months)].sort((a,b)=>a-b).map(x=>x-1):[mo]){
+   if(m.months.length&&!m.months.includes(k+1))continue
+   const len=new Date(Date.UTC(y,k+1,0)).getUTCDate()
+   for(let n=1;n<=len;n++){
+    if(!m.dates.length&&!m.byday.length&&n!==d.getUTCDate())continue
+    if(m.dates.length&&!m.dates.includes(n)&&!m.dates.includes(n-len-1))continue
+    const date=Date.UTC(y,k,n)
+    if(m.byday.length&&!m.byday.some(([w,num])=>new Date(date).getUTCDay()===w&&(!num||num===Math.ceil(n/7)||num===-Math.ceil((len-n+1)/7))))continue
+    list.push(date+(e.start+J)%D-J)
+   }
+  }
+  for(const [index,start] of list.entries()){
+   if(m.positions.length&&!m.positions.includes(index+1)&&!m.positions.includes(index-list.length))continue
+   if(start<e.start)continue
+   if(start>=last||start>r.until||++count>r.count)return
+   yield start
+  }
+ }
+}
 export function snapshot(raw){
  const blocks=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'')
  if(!/^BEGIN:VCALENDAR/im.test(blocks)||!/^END:VCALENDAR/im.test(blocks))throw Error('予定表形式を確認してください')
  const events=new Map(),exceptions=new Set()
- let skipped=0,total=0
+ let skipped=0,total=0;const reasons={}
  for(const block of blocks.matchAll(/^BEGIN:VEVENT\n([\s\S]*?)^END:VEVENT/gim)){
+  let reason="日時・形式"
   if(++total>60000)throw Error('期間を短くして保存してください')
-  const p=new Map(),exclude=new Set()
+  const p=new Map(),exclude=new Set(),additional=new Set()
   try{
    for(const line of block[1].split('\n')){
     if(/^BEGIN:/i.test(line))break
     const i=line.indexOf(':');if(i<0)continue
     const head=line.slice(0,i),k=head.split(';')[0].toUpperCase(),val=line.slice(i+1)
     if(k==='EXDATE')for(const x of val.split(','))exclude.add(time(x,head))
-    if(k==='RDATE'||k==='EXRULE')throw Error()
+    if(k==='RDATE')for(const x of val.split(','))additional.add(time(x,head))
+    if(k==='EXRULE')throw Error()
     if(['UID','SEQUENCE','STATUS','TRANSP','CLASS','LOCATION','DESCRIPTION','SUMMARY','X-MICROSOFT-CDO-BUSYSTATUS','RRULE','DURATION'].includes(k))p.set(k,val)
     if(['DTSTART','DTEND','RECURRENCE-ID'].includes(k))p.set(k,[val,head])
    }
    const id=p.get('UID')||'#'+total,rec=p.get('RECURRENCE-ID'),rid=rec?time(...rec):'',key=JSON.stringify([id,rid])
-   if(rec)exceptions.add(key)
+
    const seq=+p.get('SEQUENCE')||0
    if(events.get(key)?.seq>seq)continue
-   if(p.get('STATUS')==='CANCELLED'||p.get('TRANSP')==='TRANSPARENT'||p.get('X-MICROSOFT-CDO-BUSYSTATUS')==='FREE'){events.set(key,{seq,skip:true});continue}
+   if(p.get('STATUS')==='CANCELLED'){if(rec)exceptions.add(key);events.set(key,{seq,skip:true});continue}
    const start=time(...p.get('DTSTART')),all=p.get('DTSTART')[0].length===8
-   const length=p.has('DTEND')?time(...p.get('DTEND'))-start:p.has('DURATION')?duration(p.get('DURATION')):all?D:1800000
+   let length=p.has('DTEND')?time(...p.get('DTEND'))-start:p.has('DURATION')?duration(p.get('DURATION')):all?D:1800000
+   if(length===0)length=60000
    if(!(length>0&&length<=366*D))throw Error()
    const field=k=>(p.get(k)||'').replace(/\\[nN]/g,'\n').replace(/\\([,;\\])/g,'$1')
    const detail={subject:field('SUMMARY'),place:field('LOCATION'),body:field('DESCRIPTION'),private:!/^(PUBLIC|NORMAL)$/i.test(p.get('CLASS')||'PUBLIC')}
@@ -46,26 +94,33 @@ export function snapshot(raw){
    const rule=p.get('RRULE')
    let repeat=null
    if(rule){
-    const q=Object.fromEntries(rule.split(';').map(x=>x.split('=')))
-    if(!['WEEKLY','DAILY'].includes(q.FREQ)||Object.keys(q).some(k=>!['FREQ','UNTIL','COUNT','INTERVAL','BYDAY','WKST'].includes(k)))throw Error()
-    const interval=Number(q.INTERVAL||1),wk=week.indexOf(q.WKST||'MO'),days=q.BYDAY?.split(',').map(x=>week.indexOf(x)),count=Number(q.COUNT||Infinity)
+    reason='繰り返し'
+    const q=Object.fromEntries(rule.toUpperCase().split(';').map(x=>x.split('=')))
+    const month=['MONTHLY','YEARLY'].includes(q.FREQ)?monthRule(q):null
+    if(!month&&!['WEEKLY','DAILY'].includes(q.FREQ)||Object.keys(q).some(k=>!['FREQ','UNTIL','COUNT','INTERVAL','BYDAY','WKST',...(month?['BYMONTH','BYMONTHDAY','BYSETPOS']:[])].includes(k)))throw Error()
+    const interval=Number(q.INTERVAL||1),wk=week.indexOf(q.WKST||'MO'),days=month?null:q.BYDAY?.split(',').map(x=>week.indexOf(x)),count=Number(q.COUNT||Infinity)
     if(!Number.isInteger(interval)||interval<1||wk<0||days?.includes(-1)||!(count>0))throw Error()
-    repeat={weekly:q.FREQ==='WEEKLY',interval,wk,days,count,until:q.UNTIL?time(q.UNTIL)+(q.UNTIL.length===8?D-1:0):Infinity}
+    repeat={month,weekly:q.FREQ==='WEEKLY',interval,wk,days,count,until:q.UNTIL?time(q.UNTIL)+(q.UNTIL.length===8?D-1:0):Infinity}
    }
-   events.set(key,{seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
-  }catch{skipped++}
+   if(rec)exceptions.add(key)
+   events.set(key,{additional,seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
+  }catch{skipped++;reasons[reason]=(reasons[reason]||0)+1}
  }
  if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
- return restoreCalendar({total,skipped,events,exceptions})
+ return restoreCalendar({reasons,total,skipped,events,exceptions})
 }
 export function restoreCalendar(data){
  const {total,skipped,events,exceptions}=data
- return {data,total,skipped,view(v,titles){
+ return {reasons:data.reasons,data,total,skipped,view(v,titles){
   const items=[],last=v.first+v.days*D
   let budget=250000
   for(const e of events.values()){
-   if(e.skip||e.start>=last)continue
+   if(e.skip||e.start>=last&&!e.additional?.size)continue
    const r=e.repeat,weekday=new Date(e.start+J).getUTCDay()
+   const starts=new Set(e.additional)
+   if(r?.month){
+    for(const x of monthDates(e,r,v.first,last))starts.add(x)
+   }else{
    let n=0
    const begin=r&&r.count===Infinity?Math.max(0,Math.floor((v.first-e.start-e.length)/D)):0
    for(let k=begin;k===0||r;k++){
@@ -77,9 +132,14 @@ export function restoreCalendar(data){
      if(r.weekly?Math.floor((k+(weekday-r.wk+7)%7)/7)%r.interval||!(r.days||[weekday]).includes(w):k%r.interval||r.days&&!r.days.includes(w))continue
     }
     n++
-    if(start+e.length<=v.first||e.exclude.has(start)||!e.rec&&exceptions.has(JSON.stringify([e.id,start])))continue
+    if(start+e.length>v.first)starts.add(start)
+   }
+   }
+   for(const start of starts){
+    if(start>=last||start+e.length<=v.first||e.exclude.has(start)||!e.rec&&exceptions.has(JSON.stringify([e.id,start])))continue
     for(let j=Math.max(0,Math.floor((start-v.first)/D));j<v.days&&v.first+j*D<start+e.length;j++){
      const base=v.first+j*D
+     if(items.length>=2000)throw Error('予定が多すぎます。期間を短くしてください')
      items.push({detail:e.detail,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:titles&&e.title||'予定あり'})
     }
    }

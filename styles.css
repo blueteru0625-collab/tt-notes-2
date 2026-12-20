@@ -1657,3 +1657,16 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 #page-flow.vertical>.flow-page{margin-inline:auto}
 .paper-outer{max-width:none}
 .paper-outer>.paper{flex-shrink:0}
+
+.start-header h1#start-heading{padding:0;background:transparent;border:0;max-width:100%}
+.start-tabs,.cal-views{display:flex;gap:6px;flex-wrap:wrap}
+.start-tabs button{font:inherit;font-size:clamp(15px,2vw,24px);border-radius:6px;padding:7px 10px;background:white;color:#597189}
+.start-tabs button[aria-pressed=true]{background:#e6eef6;color:#213a55;border-bottom:3px solid #4276a1}
+.calendar-mode>.start-header>:not(h1),.calendar-mode>:not(.start-header):not(.calendar-library){display:none!important}
+.cal-views{margin:20px 0 26px;gap:10px}
+.cal-views button{font-size:16px;padding:14px 19px}
+.cal-views button:first-child{background:#213a55;color:white}
+.calendar-entry{padding:16px;gap:10px;min-height:120px;white-space:normal;overflow-wrap:anywhere}
+.calendar-entry small{color:#52718e}
+.calendar-entry span{font-size:14px;line-height:1.6}
+@media(max-width:480px){.start-tabs button{font-size:14px;padding:7px 5px}.cal-views button{font-size:14px;padding:10px}}

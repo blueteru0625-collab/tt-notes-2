@@ -92,11 +92,22 @@ export function paint(ctx,v,items,hits=[]){
   }
   function timeline(x,y,w,b,start,stop){
    const a=list.filter(e=>!e.all&&e.b>start&&e.a<stop)
-   for(const e of a){
-    const same=a.filter(r=>e.a<r.b&&e.b>r.a),l=w/same.length
+   let group=[],ends=[],until=-1
+   function flush(){
+    const l=w/ends.length
+    for(const [e,col] of group){
     const top=(Math.max(e.a,start)-start)*b/(stop-start),bottom=(Math.min(e.b,stop)-start)*b/(stop-start)
-    chip(x+l*same.indexOf(e),y+top,l-1,Math.max(3,bottom-top-.5),e.title,e)
+    chip(x+l*col,y+top,Math.max(.1,l-.8),Math.max(.5,bottom-top-.4),e.title,e)
+    }
+    ends=[];group=[]
    }
+   for(const e of a){
+    if(group.length&&e.a>=until)flush()
+    let col=ends.findIndex(end=>end<=e.a)
+    if(col<0)col=ends.length
+    ends[col]=e.b;until=Math.max(until,e.b);group.push([e,col])
+   }
+   if(group.length)flush()
   }
   if(t==='W8'){
    for(let k=0;k<3;k++)timeline(116+228*k,wideY,113,h,420+300*k,720+300*k)
@@ -143,7 +154,7 @@ export function setup(getPage,getGeometry,button){
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
  const picker=document.createElement('div')
- picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含めこのブラウザに保存。再選択で全件置換。日本時間・UTC、単発・毎日・毎週に対応。自動更新なし。</small>`
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含めこのブラウザに保存。再選択で全件置換。日本時間・UTC、単発・日・週・月・年の繰り返しに対応。自動更新なし。</small>`
  const input=picker.querySelector('input')
  const direct=document.createElement('details')
  direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
@@ -156,7 +167,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc18')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc19')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -255,7 +266,7 @@ export function setup(getPage,getGeometry,button){
   try{
    const record=await calendarDB()
    if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc18')
+   const {restoreCalendar}=await import('./ics.mjs?v=rc19')
    if(session||busy)return
    session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
   }catch{alert('端末の予定を復元できません。ICSを再選択してください')}
@@ -264,5 +275,5 @@ export function setup(getPage,getGeometry,button){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件 '+(session.local.reasons?Object.entries(session.local.reasons):[['旧版・ICSを再選択してください',session.local.skipped]]).map(([k,v])=>k+' '+v+'件').join(' / '):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

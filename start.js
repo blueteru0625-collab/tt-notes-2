@@ -28,12 +28,12 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc18';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc19';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),settings);
   const actions=el('div','start-actions');
-  for(const [kind,label] of [['note','新規メモ'],['todo','新規ToDo'],['shopping','新規チェックリスト'],['planner','手帳・カレンダー'],['calendar','新規カレンダー']]){
+  for(const [kind,label] of [['note','新規メモ'],['todo','新規ToDo'],['shopping','新規チェックリスト'],['calendar','新規カレンダー']]){
    const action=el('button','start-create',label);action.type='button';
    action.onclick=()=>run(action,()=>h.create(kind));actions.append(action);
   }
@@ -78,6 +78,46 @@ window.TTStart=(()=>{
   more.type='button';more.hidden=true;
   library.append(header,status,grid,more);screen.append(sidebar,library);
   document.getElementById('app').append(screen);
+  const tabs=el('div','start-tabs'),memoTab=button('■メモ一覧',()=>chooseTab(false)),calendarTab=button('■カレンダー一覧',()=>chooseTab(true))
+  tabs.append(memoTab,calendarTab);heading.replaceChildren(tabs)
+  let calendarMode=false
+  const calendarPanel=el('section','calendar-library')
+  library.append(calendarPanel);calendarPanel.hidden=true
+  function chooseTab(showCalendar){
+   calendarMode=showCalendar
+   library.classList.toggle('calendar-mode',calendarMode)
+   memoTab.setAttribute('aria-pressed',String(!calendarMode))
+   calendarTab.setAttribute('aria-pressed',String(calendarMode))
+   calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false
+   key='';refresh()
+  }
+  memoTab.setAttribute('aria-pressed','true');calendarTab.setAttribute('aria-pressed','false')
+  function renderCalendars(){
+   const entries=[]
+   for(const n of h.notes())for(const [i,p] of (n.pages||[]).entries()){
+    const m=/^(W[1-68]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(p.background?.asset?.name)
+    if(m)entries.push({n,p,i,day:m[2],type:m[1]})
+   }
+   entries.sort((a,b)=>b.day.localeCompare(a.day)||b.n.updatedAt-a.n.updatedAt)
+   const sig=JSON.stringify(entries.map(({n,p,i})=>[n.id,n.updatedAt,p.id,i]))
+   if(key==='cal'+sig)return
+   key='cal'+sig;stopPreviews();grid.replaceChildren();calendarPanel.replaceChildren()
+   const views=el('div','cal-views')
+   for(const [id,label] of [['W8','基本の手帳（週・見開き）'],['M1','月表示'],['W1','週間時間割'],['T1','3日表示'],['D1','1日表示']]){
+    const b=button(label,()=>run(b,()=>h.planner(id)));views.append(b)
+   }
+   calendarPanel.append(views,el('h3','','カレンダーメモ　'+entries.length+'件'))
+   if(!entries.length)calendarPanel.append(el('p','','手帳に書き込んだ日別メモや、作成したカレンダー用紙がここに並びます。'))
+   const cards=el('div','start-grid')
+   for(const {n,p,i,day,type} of entries){
+    const b=button('',()=>run(b,()=>h.calendarPage(n.id,p.id)))
+    b.className='start-card calendar-entry'
+    const sample=(p.texts||[]).map(x=>x.text).filter(Boolean).join('　').slice(0,100)
+    b.append(el('small','',day+'　'+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
+    cards.append(b)
+   }
+   calendarPanel.append(cards)
+  }
   const pageSize=24;
   let limit=pageSize,key='',observer=null,frame=0,working=false,opening=false,generation=0;
   const queue=[];
@@ -139,6 +179,7 @@ window.TTStart=(()=>{
   }
   function refresh(){
    if(screen.hidden)return;
+   if(calendarMode)return renderCalendars();
    const query=search.value.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),device=h.device(),cloud=h.cloud();
    const folderValue=folder.value,folderItems=[['','すべてのフォルダ'],['__none__','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])];
    const manageFolders=el('optgroup'),visibleFolders=el('optgroup');manageFolders.label='フォルダの管理';visibleFolders.label='表示するフォルダ';
