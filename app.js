@@ -196,45 +196,55 @@
     const j=y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90),top=j<5?140+j*152:900+(j-5)*90
     const lines=j<5?4:2,id='tt-day-'+j,old=page.texts?.find(a=>a.id===id)
     const date=new Date(Date.parse(day)+j*86400000).toISOString().slice(0,10)
-    const dlg=document.createElement('dialog')
-    dlg.style.cssText='width:min(620px,94vw);padding:18px;color:#213a55;border:1px solid #b8ccdb;border-radius:12px'
-    dlg.innerHTML='<strong></strong><textarea style="width:100%;display:block;margin:12px 0;font:18px/32px sans-serif;background:repeating-linear-gradient(white 0 31px,#cbd7df 31px 32px);padding:0;border:0;resize:vertical"></textarea><p></p><button>キャンセル</button> <button class="primary-small">保存</button>'
-    document.body.append(dlg);dlg.querySelector('strong').textContent=date+'　日別メモ'
-    const a=dlg.querySelector('textarea'),[cancel,save]=dlg.querySelectorAll('button'),ctx=document.createElement('canvas').getContext('2d')
-    a.rows=lines;a.value=old?.text||'';a.maxLength=2000
-    const size=Math.min(20*bg.w/1600,21*bg.h/1120),width=650*bg.w/1600
+    if(document.getElementById('tt-rule-input'))return
+    const a=document.createElement('textarea');a.id='tt-rule-input';a.value=old?.text||''
+    const canvas=$('ink-canvas'),host=canvas.parentElement
+    const g=geometry(),scale=canvas.getBoundingClientRect().width*g.zoom/g.w
+    const unit=bg.h/1120*scale
+    a.style.cssText='position:absolute;z-index:25;resize:none;padding:0;border:0;outline:1px solid #7197b5;background:#fffef6ed;color:#213a55;box-sizing:border-box;font-family:sans-serif;overflow:auto'
+    Object.assign(a.style,{left:canvas.offsetLeft+(bg.x+910*bg.w/1600-g.x)*scale+'px',top:canvas.offsetTop+(bg.y+top*bg.h/1120-g.y)*scale+'px',width:bg.w*650/1600*scale+'px',height:lines*32*unit+'px',fontSize:20*unit+'px',lineHeight:32*unit+'px'})
+    const commit=bindDiary(a,note,page,j)
+    a.onblur=()=>{if(commit())a.remove();else a.focus()}
+    a.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'&&!e.isComposing){a.value=page.texts.find(t=>t.id===id)?.text||'';a.blur()}}
+    host.append(a);a.focus()
+  }
+  function bindDiary(a,note,page,j){
+    const id='tt-day-'+j,bg=page.background,lines=j<5?4:2,top=j<5?140+j*152:900+(j-5)*90
+    const ctx=document.createElement('canvas').getContext('2d'),size=20*bg.w/1600,width=650*bg.w/1600
     ctx.font=size+'px sans-serif'
-    function check(){
-      let count=1,s=''
+    let last=page.texts?.find(t=>t.id===id)?.text||'',history=false
+    a.value=last
+    a.maxLength=2000
+    function commit(){
+      if(last===a.value)return true
+      if(notes.get(note.id)!==note||note.deleted||!note.pages.includes(page)||(page.texts?.find(t=>t.id===id)?.text||'')!==last){a.setCustomValidity('用紙が変更されました。内容をコピーしてください');a.reportValidity();return false}
+      let rows=1,line=''
       for(const ch of a.value){
-        if(ch==='\n'){count++;s='';continue}
-        if(s&&ctx.measureText(s+ch).width>width){count++;s=''}
-        s+=ch
+        if(ch==='\n'){rows++;line='';continue}
+        if(line&&ctx.measureText(line+ch).width>width){rows++;line=''}
+        line+=ch
       }
-      save.disabled=count>lines
-      dlg.querySelector('p').textContent=count+' / '+lines+' 行'+(save.disabled?'　罫線に収まるよう短くしてください':'')
-    }
-    a.oninput=check;check();cancel.onclick=()=>dlg.close()
-    save.onclick=()=>{
-      check();if(save.disabled)return
-      if(current()!==note||notePage()!==page||page.background!==bg||note.deleted||page.texts?.find(t=>t.id===id)!==old){dlg.querySelector('p').textContent='用紙が変更されました。入力内容をコピーして開き直してください';return}
-      if(!old&&page.texts?.length>=1000){dlg.querySelector('p').textContent='文字枠の上限です';return}
-      beforeContentChange(['texts'])
+      if(rows>lines){a.setCustomValidity(lines+'行まで入力できます');a.reportValidity();return false}
+      a.setCustomValidity('')
+      if(!history&&page===notePage()){beforeContentChange(['texts']);history=true}
       page.texts=(page.texts||[]).filter(t=>t.id!==id)
       if(a.value)page.texts.push({id,text:a.value,x:bg.x+910*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,size,width,lineHeight:32*bg.h/1120,color:'#213a55'})
-      scheduleSave(note);renderPage();dlg.close()
+      last=a.value;scheduleSave(note);if(page===notePage())renderPage();return true
     }
-    dlg.onclose=()=>dlg.remove();dlg.showModal();a.focus()
+    a.oninput=e=>{a.setCustomValidity('');if(!e.isComposing)commit()}
+    a.oncompositionend=()=>commit()
+    return commit
   }
   async function openPlannerUI(action){
     try{
       if(current())finishSheetText(true)
-      const mod=await import('./outlook.mjs?v=rc17')
+      const mod=await import('./outlook.mjs?v=rc18')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
-      const {openPlanner}=await import('./planner.mjs?v=rc17')
+      await outlookView.restore()
+      const {openPlanner}=await import('./planner.mjs?v=rc18')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
-      openPlanner(outlookView,async(t,raw,name)=>{
+      await openPlanner(outlookView,async(t,raw,name)=>{
         try{
           for(const n of notes.values()){
             if(n.deleted||hiddenHere.has(n.id)||n.kind==='folder')continue
@@ -243,7 +253,33 @@
           }
           await calendarDialog(true,{t,raw})
         }catch{toast('用紙を開けませんでした')}
-      },startScreen?.active()?null:mod.period(notePage()?.background),saved,action)
+      },startScreen?.active()?null:mod.period(notePage()?.background),saved,action,(a,monday,j)=>{
+        const name='W8-'+monday+'.png'
+        const find=()=>{
+          for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder'){
+            const p=n.pages?.find(p=>p.background?.asset?.name===name)
+            if(p)return [n,p]
+          }
+        }
+        const found=find()
+        if(found){bindDiary(a,...found,j);return}
+        let creating=false
+        a.oninput=async e=>{
+          if(creating||e.isComposing||!a.value)return
+          creating=true;a.dataset.pending='1'
+          try{
+            if(!find())await (openPlannerUI.pending??=calendarDialog(true,{t:'W8',raw:monday,silent:true}))
+            const pair=find()
+            if(!pair){a.setCustomValidity('用紙を作成できません。入力をコピーしてください');a.reportValidity();return}
+            const draft=a.value
+            saved.add(name)
+            const commit=bindDiary(a,...pair,j)
+            if(a.value){a.value=draft;a.setCustomValidity('別の書き込みがあります。入力をコピーしてください');a.reportValidity();return}
+            a.value=draft;commit()
+          }finally{delete a.dataset.pending;creating=false;openPlannerUI.pending=null}
+        }
+        a.oncompositionend=()=>a.oninput({isComposing:false})
+      })
     }catch(e){console.error(e);toast('カレンダーを開けません。アプリを更新してください')}
   }
   async function calendarDialog(fresh,auto=null){
@@ -251,7 +287,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc17')
+      const {openCalendar}=await import('./calendar.mjs?v=rc18')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -288,7 +324,7 @@
             pendingSyncIds.add(n.id);noteEditedHere(n);requestSync(500)
             setTab('ink');updatePageUI();renderPage();pageFlow?.reveal();if(selected)contentClipboard?.selectObjects([selected]);renderList();return
           }
-          pendingSyncIds.add(n.id);noteEditedHere(n);requestSync(500);$('search').value='';await selectNote(n.id)
+          pendingSyncIds.add(n.id);noteEditedHere(n);requestSync(500);if(auto?.silent)return;$('search').value='';await selectNote(n.id)
         }catch(e){
           if(committed){toast('保存済みです。メモ一覧から開き直してください');return}
           await Promise.allSettled(assets.map(a=>M.discardCalendarFile(a.id)));throw e
@@ -2896,8 +2932,8 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc17')).setup(notePage,geometry,outlook)
-      outlookView.open()
+      outlookView??=(await import('./outlook.mjs?v=rc18')).setup(notePage,geometry,outlook)
+      await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
     for(const [move,label] of [[false,'別メモへコピー'],[true,'別メモへ移動']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>transferPage(move);pageOptions.append(b);}

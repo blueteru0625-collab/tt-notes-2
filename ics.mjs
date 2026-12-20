@@ -56,7 +56,11 @@ export function snapshot(raw){
   }catch{skipped++}
  }
  if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
- return {total,skipped,view(v,titles){
+ return restoreCalendar({total,skipped,events,exceptions})
+}
+export function restoreCalendar(data){
+ const {total,skipped,events,exceptions}=data
+ return {data,total,skipped,view(v,titles){
   const items=[],last=v.first+v.days*D
   let budget=250000
   for(const e of events.values()){

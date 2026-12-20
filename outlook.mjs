@@ -115,6 +115,19 @@ export function paint(ctx,v,items,hits=[]){
   else for(let k=0;k<2;k++)stack(150,wideY+k*h/2+2,t==='W5'?300:600,j<5?3:2,list.filter(e=>Number(e.a>=720)===k))
  }
 }
+function calendarDB(value){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('ttnotes2-calendar-v1',1)
+  req.onupgradeneeded=()=>req.result.createObjectStore('local')
+  req.onerror=()=>reject(req.error)
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction('local',value===undefined?'readonly':'readwrite'),store=tx.objectStore('local')
+   const op=value===undefined?store.get('ics'):value===null?store.delete('ics'):store.put(value,'ics')
+   tx.oncomplete=()=>{db.close();resolve(op.result)}
+   tx.onabort=()=>{db.close();reject(tx.error)}
+  }
+ })
+}
 export function setup(getPage,getGeometry,button){
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(500px,94vw);max-height:90dvh;overflow:auto;padding:18px;border:1px solid #bed2df;border-radius:12px;color:#203a54'
@@ -130,7 +143,7 @@ export function setup(getPage,getGeometry,button){
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
  const picker=document.createElement('div')
- picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>端末内で一時表示。再選択で全件置換、再読み込みで消去。日本時間・UTC、単発・毎日・毎週に対応。自動更新なし。</small>`
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含めこのブラウザに保存。再選択で全件置換。日本時間・UTC、単発・毎日・毎週に対応。自動更新なし。</small>`
  const input=picker.querySelector('input')
  const direct=document.createElement('details')
  direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
@@ -143,7 +156,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc17')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc18')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -151,7 +164,10 @@ export function setup(getPage,getGeometry,button){
    if(id!==version||busy||session&&!session.local)return
    const v=period(getPage()?.background)
    if(v)local.view(v,false)
-   handle=h;loadedAt=new Date().toLocaleTimeString('ja-JP');session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);return true
+   const stamp=new Date().toLocaleString('ja-JP')
+   if(globalThis.indexedDB)await calendarDB({data:local.data,stamp,titles:titles.checked})
+   if(id!==version)return
+   handle=h;loadedAt=stamp;session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);return true
   }catch(e){if(id===version){feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'');report(feedback.textContent)}}
  }
  input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
@@ -221,17 +237,32 @@ export function setup(getPage,getGeometry,button){
  }
  toggle.onclick=()=>{enabled=!enabled;if(enabled)render(true);else{clear();update('非表示')}} 
  titles.onchange=()=>{if(enabled)render(true)}
- refresh.onclick=()=>session?.local?input.click():render(true);disconnect.onclick=()=>stop(session?.local?'予定を消去しました':'切断しました')
+ refresh.onclick=()=>session?.local?input.click():render(true);disconnect.onclick=()=>session?.local?forget():stop()
  close.onclick=()=>dlg.close();dlg.onclose=()=>rows.replaceChildren()
  const open=()=>{dlg.showModal();update(status.textContent)}
  document.addEventListener('visibilitychange',()=>render(true))
  window.addEventListener('online',()=>render(true));window.addEventListener('offline',()=>render(true))
- window.addEventListener('pagehide',()=>stop())
+ window.addEventListener('pagehide',()=>{if(!session?.local)stop()})
  setInterval(()=>{if(enabled&&!session?.local&&!document.hidden)render(true)},300000)
  update('ICSはMicrosoftへの接続不要です。')
- return {hit(x,y){
+ async function forget(){
+  if(!globalThis.indexedDB){stop();return}
+  if(!confirm('このブラウザに保存した予定を消去しますか？ 手帳のメモは残ります。'))return
+  try{await calendarDB(null);stop('予定を消去しました')}catch{alert('消去できませんでした')}
+ }
+ async function restore(){
+  if(session||!globalThis.indexedDB)return
+  try{
+   const record=await calendarDB()
+   if(!record)return
+   const {restoreCalendar}=await import('./ics.mjs?v=rc18')
+   if(session||busy)return
+   session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
+  }catch{alert('端末の予定を復元できません。ICSを再選択してください')}
+ }
+ return {restore,hit(x,y){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget:()=>stop('予定を消去しました'),get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }
