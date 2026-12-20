@@ -116,20 +116,22 @@ export function setup(getPage,getGeometry,button){
  tenant.parentElement.before(picker,direct)
  direct.append(tenant.parentElement,client.parentElement,login)
  const feedback=document.createElement('small');picker.append(feedback)
- let version=0
- async function loadFile(file){
-  if(!file||busy||session&&!session.local)return
+ let version=0,handle=null,loadedAt=""
+ async function loadFile(file,h=null,report=()=>{}){
+  if(!file||busy||session&&!session.local){report('直接接続を切断してから選択してください');return}
   const id=++version
   feedback.textContent='確認中…'
   try{
-   if(!/\.ics$/i.test(file.name)||file.size>5242880)throw Error('5MB以下のICSファイルを選択してください')
-   const {snapshot}=await import('./ics.mjs?v=rc15')
-   const local=snapshot(await file.text())
+   const {loadSnapshot}=await import('./ics.mjs?v=rc16')
+   const local=await loadSnapshot(file,n=>{
+    if(id!==version)throw Error('中断')
+    feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
+   })
    if(id!==version||busy||session&&!session.local)return
    const v=period(getPage()?.background)
    if(v)local.view(v,false)
-   session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true)
-  }catch(e){if(id===version)feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'')}
+   handle=h;loadedAt=new Date().toLocaleTimeString('ja-JP');session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);return true
+  }catch(e){if(id===version){feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'');report(feedback.textContent)}}
  }
  input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
  picker.ondragover=e=>{e.preventDefault();e.stopPropagation()}
@@ -153,7 +155,7 @@ export function setup(getPage,getGeometry,button){
   }
  }
  function clear(){job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
- function stop(msg='切断しました'){version++;feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
+ function stop(msg='切断しました'){version++;handle=null;loadedAt="";feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
   if(!enabled||!v||!items.length||document.hidden)return
@@ -206,5 +208,5 @@ export function setup(getPage,getGeometry,button){
  window.addEventListener('pagehide',()=>stop())
  setInterval(()=>{if(enabled&&!session?.local&&!document.hidden)render(true)},300000)
  update('ICSはMicrosoftへの接続不要です。')
- return {open,render}
+ return {open,render,loadFile,forget:()=>stop('予定を消去しました'),get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件':''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

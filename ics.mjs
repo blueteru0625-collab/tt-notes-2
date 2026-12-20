@@ -20,7 +20,7 @@ export function snapshot(raw){
  const events=new Map(),exceptions=new Set()
  let skipped=0,total=0
  for(const block of blocks.matchAll(/^BEGIN:VEVENT\n([\s\S]*?)^END:VEVENT/gim)){
-  if(++total>5000)throw Error('期間を短くして保存してください')
+  if(++total>60000)throw Error('期間を短くして保存してください')
   const p=new Map(),exclude=new Set()
   try{
    for(const line of block[1].split('\n')){
@@ -54,14 +54,15 @@ export function snapshot(raw){
   }catch{skipped++}
  }
  if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
- return {skipped,view(v,titles){
+ return {total,skipped,view(v,titles){
   const items=[],last=v.first+v.days*D
   let budget=250000
   for(const e of events.values()){
    if(e.skip||e.start>=last)continue
    const r=e.repeat,weekday=new Date(e.start+J).getUTCDay()
    let n=0
-   for(let k=0;k===0||r;k++){
+   const begin=r&&r.count===Infinity?Math.max(0,Math.floor((v.first-e.start-e.length)/D)):0
+   for(let k=begin;k===0||r;k++){
     const start=e.start+k*D
     if(start>=last||r&&(start>r.until||n>=r.count))break
     if(--budget<0||items.length>2000)throw Error('予定が多すぎます。期間を短くしてください')
@@ -79,4 +80,36 @@ export function snapshot(raw){
   }
   return items.sort((a,b)=>a.j-b.j||a.a-b.a)
  }}
+}
+// Keep only calendar fields we use. In particular, discard folded attachments as they arrive.
+export async function loadSnapshot(file,progress=()=>{}){
+ if(!/\.ics$/i.test(file.name)||file.size>128*1024*1024)throw Error('128MB以下のICSを選択してください')
+ if(!file.slice)return snapshot(await file.text())
+ const prefix=new Uint8Array(await file.slice(0,4).arrayBuffer())
+ const decoder=new TextDecoder(prefix[0]===255&&prefix[1]===254?'utf-16le':prefix[0]===254&&prefix[1]===255?'utf-16be':'utf-8')
+ const lines=[]
+ let buf='',drop=false,keep=false,size=0
+ function line(s){
+  if(/^[ \t]/.test(s)){
+   if(keep&&lines.at(-1).length<4096)lines[lines.length-1]+=s.slice(1,4096)
+   else return
+  }else{
+   keep=/^(?:BEGIN|END|UID|SEQUENCE|STATUS|TRANSP|CLASS|SUMMARY|X-MICROSOFT-CDO-BUSYSTATUS|RRULE|DURATION|DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE|EXRULE)[:;]/i.test(s)
+   if(!keep)return
+   lines.push(s.slice(0,4096))
+  }
+  size+=Math.min(s.length,4096)
+  if(size>24*1024*1024||lines.length>700000)throw Error('予定の件数が多いため期間を短くしてください')
+ }
+ const chunk=512*1024
+ for(let offset=0;offset<file.size;offset+=chunk){
+  let part=decoder.decode(await file.slice(offset,offset+chunk).arrayBuffer(),{stream:true})
+  if(drop){const pos=part.indexOf('\n');if(pos<0)continue;part=part.slice(pos+1);drop=false}
+  const rows=(buf+part).split('\n');buf=rows.pop()
+  for(const row of rows)line(row.replace(/\r$/,''))
+  if(buf.length>32768){drop=true;buf='';keep=false}
+  progress(Math.min(100,Math.floor((offset+chunk)*100/file.size)))
+ }
+ line((buf+decoder.decode()).trimEnd())
+ return snapshot(lines.join('\n'))
 }

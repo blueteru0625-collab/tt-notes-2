@@ -2,7 +2,7 @@ const types={W8:'週間見開き・午前／午後／夜',M1:'月間ブロック
 const date=d=>d.toISOString().slice(0,10),plus=(d,k)=>new Date(+d+k*86400000),wd=d=>(d.getUTCDay()+6)%7,day=d=>d.getUTCDate(),label=d=>day(d)+' '+'月火水木金土日'[wd(d)]
 export function range(t,raw,count){
  const d=new Date(raw+'T00:00:00Z'),m=t[0]=='M',step={T:3,D:1,W:7}[t[0]]
- if(!types[t]||!(d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=2099)||!Number.isInteger(count)||count<1||count>200)throw Error('開始日（1900〜2099年）と枚数（1〜200）を確認してください')
+ if(!types[t]||!(d.getUTCFullYear()>=1001&&d.getUTCFullYear()<=9998)||!Number.isInteger(count)||count<1||count>200)throw Error('開始日（1001〜9998年）と枚数（1〜200）を確認してください')
  const first=m?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)):t[0]=='W'?plus(d,-wd(d)):d
  const at=i=>m?new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+i,1)):plus(first,i*step)
  return Array.from({length:count},(_,i)=>[at(i),plus(at(i+1),-1)])
@@ -69,7 +69,12 @@ export function draw(c,t,[d,end],family){
  if(n==1){memo(430,140,336,300,'ToDo',true);memo(430,465,336,610,'メモ')}
  }
 }
-export function openCalendar(fresh,commit){
+export function openCalendar(fresh,commit,auto=null){
+ if(auto){
+  const {t,raw}=auto,pair=range(t,raw,1)[0],c=document.createElement('canvas')
+  draw(c,t,pair,false)
+  return commit('new',1,types[t]+' '+date(pair[0]),async()=>({blob:await new Promise(r=>c.toBlob(r,'image/png')),name:t+'-'+date(pair[0])+'.png',wide:c.width>c.height}))
+ }
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(750px,95vw);max-height:92dvh;overflow:auto;padding:16px;color:#203a54;border:1px solid #cbdbe4;border-radius:14px'
  dlg.innerHTML=`<form style="display:grid;gap:12px"><div class="dialog-head"><h2>カレンダー</h2><button type="button" aria-label="閉じる">×</button></div>

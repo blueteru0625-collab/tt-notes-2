@@ -181,13 +181,33 @@
     if(n.pages.map(page=>C.bodyText(page)?.text||'').join('')!==text)throw Error('本文の改ページを確認できません。取り込みを中止しました。');
     n.pageIndex=0;
   }
-    async function calendarDialog(fresh){
+    async function openPlannerUI(){
+    try{
+      if(current())finishSheetText(true)
+      const mod=await import('./outlook.mjs?v=rc16')
+      outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
+      const {openPlanner}=await import('./planner.mjs?v=rc16')
+      const saved=new Set()
+      for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
+      openPlanner(outlookView,async(t,raw,name)=>{
+        try{
+          for(const n of notes.values()){
+            if(n.deleted||hiddenHere.has(n.id)||n.kind==='folder')continue
+            const i=n.pages?.findIndex(p=>p.background?.asset?.name===name)
+            if(i>=0){if(await selectNote(n.id))await switchPage(i);return}
+          }
+          await calendarDialog(true,{t,raw})
+        }catch{toast('用紙を開けませんでした')}
+      },startScreen?.active()?null:mod.period(notePage()?.background),saved)
+    }catch(e){console.error(e);toast('カレンダーを開けません。アプリを更新してください')}
+  }
+  async function calendarDialog(fresh,auto=null){
     try{
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc15')
-      openCalendar(fresh,async(mode,count,title,generate)=>{
+      const {openCalendar}=await import('./calendar.mjs?v=rc16')
+      return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
         const stamp=n.updatedAt,assets=[],pages=[]
@@ -228,10 +248,10 @@
           if(committed){toast('保存済みです。メモ一覧から開き直してください');return}
           await Promise.allSettled(assets.map(a=>M.discardCalendarFile(a.id)));throw e
         }
-      })
+      },auto)
     }catch(e){toast('カレンダーを開けません。アプリを更新してください');console.error(e)}
   }
-  async function createNew(kind='note',sharedText=''){if(kind==='calendar')return calendarDialog(true);if(creatingNote)return;creatingNote=true;try{await flushChanges();const shopping=kind==='shopping',todo=kind==='todo'||shopping;const d=new Date(),title=todo?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+(shopping?' チェックリスト_'+deviceName():' ToDoリスト'):'';const text=typeof sharedText==='string'?sharedText:'';const n=newNote(text.trim().split(/\r?\n/)[0].slice(0,65)||title);if(text)putSharedText(n,text);if(todo){n.listView='todo';n.lastMode='ink';n.pages[0].canvas=C.settings({...n.pages[0].canvas,paperWidthMm:105,paperHeightMm:148.5,aspect:105/148.5,orientation:'portrait',mode:'page'});}if(shopping){n.listView='shopping';n.lists.shopping=Array.from({length:5},(_,i)=>({id:uid(),text:'',done:false,parentId:'',pageId:n.pages[0].id,sheetY:i*40}));}notes.set(n.id,n);saveInputMode(n,shopping?'shopping':todo?'todo':!isIPad||$('text-focused-mode')?.checked?'text':'pen');await dbWriteMany([n]);pendingSyncIds.add(n.id);noteEditedHere(n);$('search').value='';const opened=await selectNote(n.id);requestSync(500);if(!opened||activeId!==n.id)return;if(todo){setTab(shopping?'shopping':'todo');$('editor').scrollTop=0;}else if(!isIPad){$('note-title').focus();$('note-title').select();}else{$('editor').scrollTop=0;}return n;}finally{creatingNote=false;}}
+  async function createNew(kind='note',sharedText=''){if(kind==='planner')return openPlannerUI();if(kind==='calendar')return calendarDialog(true);if(creatingNote)return;creatingNote=true;try{await flushChanges();const shopping=kind==='shopping',todo=kind==='todo'||shopping;const d=new Date(),title=todo?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+(shopping?' チェックリスト_'+deviceName():' ToDoリスト'):'';const text=typeof sharedText==='string'?sharedText:'';const n=newNote(text.trim().split(/\r?\n/)[0].slice(0,65)||title);if(text)putSharedText(n,text);if(todo){n.listView='todo';n.lastMode='ink';n.pages[0].canvas=C.settings({...n.pages[0].canvas,paperWidthMm:105,paperHeightMm:148.5,aspect:105/148.5,orientation:'portrait',mode:'page'});}if(shopping){n.listView='shopping';n.lists.shopping=Array.from({length:5},(_,i)=>({id:uid(),text:'',done:false,parentId:'',pageId:n.pages[0].id,sheetY:i*40}));}notes.set(n.id,n);saveInputMode(n,shopping?'shopping':todo?'todo':!isIPad||$('text-focused-mode')?.checked?'text':'pen');await dbWriteMany([n]);pendingSyncIds.add(n.id);noteEditedHere(n);$('search').value='';const opened=await selectNote(n.id);requestSync(500);if(!opened||activeId!==n.id)return;if(todo){setTab(shopping?'shopping':'todo');$('editor').scrollTop=0;}else if(!isIPad){$('note-title').focus();$('note-title').select();}else{$('editor').scrollTop=0;}return n;}finally{creatingNote=false;}}
   let duplicatingNote=false;
   async function duplicateNote(){const n=current();if(!n||duplicatingNote)return;duplicatingNote=true;try{await flushChanges();const copy=window.TTStart.duplicate(n,uid(),uniqueTitle('コピー - '+safeTitle(n)),uid,now());await dbWriteMany([copy]);notes.set(copy.id,copy);pendingSyncIds.add(copy.id);noteEditedHere(copy);await selectNote(copy.id);requestSync(1500);toast('メモを複製しました');}finally{duplicatingNote=false;}}
   async function deleteNote(id=activeId){const n=notes.get(typeof id==='string'?id:activeId);if(M?.recordingNote()===n?.id){toast('録音を停止してから削除してください');return;}if(!n||!confirm('「'+safeTitle(n)+'」を削除しますか？\n'+(syncDeletions?'次回同期時に他の端末でも削除されます。':'この端末の一覧から除きます。他の端末には残ります。')))return;if(n.id===activeId)finishSheetText();await flushChanges();if(!syncDeletions){await hideNotesHere([n.id]);return;}n.deleted=true;await saveImmediate(n);if(n.id===activeId){const others=[...notes.values()].filter(x=>!x.deleted&&x.kind!=='folder').sort((a,b)=>b.updatedAt-a.updatedAt);if(others.length)await selectNote(others[0].id);else await createNew();}openSidebar();toast('メモを削除しました');}
@@ -2814,10 +2834,11 @@
     const pageSummary=document.createElement('summary');pageSummary.textContent='ページ ▼';pageSummary.setAttribute('aria-label','ページの追加・削除・並べ替え');
     const pageOptions=document.createElement('div');pageOptions.className='workspace-menu-panel';
     pageOptions.append($('add-page'));
-    const outlook=document.createElement('button');outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
+    const plannerButton=document.createElement('button');plannerButton.type='button';plannerButton.textContent='カレンダー表示切替';plannerButton.onclick=()=>{pageMenu.open=false;openPlannerUI()};pageOptions.append(plannerButton)
+    const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc15')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc16')).setup(notePage,geometry,outlook)
       outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
