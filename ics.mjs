@@ -151,7 +151,7 @@ export function snapshot(raw){
 }
 export function restoreCalendar(data){
  const {total,skipped,events,exceptions}=data
- return {reasons:data.reasons,data,total,skipped,view(v,titles){
+ return {reasons:data.reasons,data,total,skipped,view(v,titles,includePrivate=false){
   const items=[],last=v.first+v.days*D
   let budget=250000
   for(const e of events.values()){
@@ -180,7 +180,13 @@ export function restoreCalendar(data){
     for(let j=Math.max(0,Math.floor((start-v.first)/D));j<v.days&&v.first+j*D<start+e.length;j++){
      const base=v.first+j*D
      if(items.length>=2000)throw Error('予定が多すぎます。期間を短くしてください')
-     items.push({detail:e.detail,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:titles&&e.title||'予定あり'})
+     let title='予定あり'
+     if(titles&&(!e.detail?.private||includePrivate)){
+      const subject=(e.detail?.subject||e.title||'').trim()
+      const place=e.detail?.place?.trim()
+      title=subject&&subject!=='予定あり'?subject:place?'場所：'+place:'予定あり'
+     }
+     items.push({detail:e.detail,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:title.slice(0,300)})
     }
    }
   }

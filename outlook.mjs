@@ -69,7 +69,7 @@ export function inspectEvent(v,e){
   if(info?.body)add('p',info.body+(info.body.length>=2020?'…（冒頭のみ）':''))
   if(!info?.body&&!info?.place)add('p','場所・説明の情報はありません。')
  }
- if(info&&(info.private||e.title==='予定あり')){
+ if(info&&e.title==='予定あり'){
   const b=add('button',info.private?'非公開の内容を今回だけ表示':'この予定の詳細を表示')
   b.style.display='block';b.style.margin='16px 0';b.onclick=()=>{b.remove();show();box.append(close)}
  }else show()
@@ -81,9 +81,26 @@ export function paint(ctx,v,items,hits=[]){
  function chip(x,y,w,h,label,event){
   hits.push({x,y,w,h,event})
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
-  ctx.font=Math.min(15,h-1)+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
-  while(label.length>1&&ctx.measureText(label).width>w-9)label=label.slice(0,-2)+'…'
-  ctx.fillText(label,x+5,y+h/2);ctx.restore()
+  const count=t==='W8'?Math.min(3,Math.max(1,Math.floor(h/14.6))):1
+  const pitch=Math.min(17,h/count),font=Math.max(1,Math.min(15,pitch-1))
+  ctx.font=font+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
+  const text=Array.from(label.replace(/\s+/g,' ').trim()),lines=[],available=Math.max(1,w-9)
+  let i=0
+  while(i<text.length&&lines.length<count){
+   const line=[]
+   while(i<text.length){
+    if(line.length&&ctx.measureText(line.join('')+text[i]).width>available)break
+    line.push(text[i++])
+   }
+   if(i<text.length&&lines.length===count-1){
+    while(line.length&&ctx.measureText(line.join('')+'…').width>available)line.pop()
+    line.push('…')
+   }
+   lines.push(line.join(''))
+  }
+  lines.forEach((line,k)=>ctx.fillText(line,x+5,y+h/2+(k-(lines.length-1)/2)*pitch))
+  ctx.restore()
+
  }
  for(let j=0;j<days;j++){
   const list=items.filter(e=>e.j===j),wideY=140+Math.min(5,j)*152+Math.max(0,j-5)*90,h=j<5?152:90
@@ -110,14 +127,14 @@ export function paint(ctx,v,items,hits=[]){
    if(group.length)flush()
   }
   if(t==='W8'&&!v.legacy){
-   timeline(116,wideY,113,h,480,780)
-   timeline(344,wideY,113,h,780,1080)
-   timeline(572,wideY,113,h*.6,1080,1260)
+   timeline(116,wideY,198,h,480,780)
+   timeline(344,wideY,198,h,780,1080)
+   timeline(572,wideY,198,h*.6,1080,1260)
    const all=list.filter(e=>e.all),limit=j<5?3:2,step=(h*.4-2)/limit
    all.slice(0,limit).forEach((e,i)=>chip(578,wideY+h*.6+1+i*step,191,step-1,i===limit-1&&all.length>limit?'ほか '+(all.length-i)+' 件':e.title,e))
    stack(829,wideY+43,75,1,list.filter(e=>!e.all&&(e.b<=480||e.a>=1260)))
   }else if(t==='W8'){
-   for(let k=0;k<3;k++)timeline(116+228*k,wideY,113,h,420+300*k,720+300*k)
+   for(let k=0;k<3;k++)timeline(116+228*k,wideY,198,h,420+300*k,720+300*k)
    stack(829,wideY+43,75,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
   }else if(t==='W1'||t==='T1'||t==='D1'){
    const w=t==='D1'?320:686/days,x=78+j*w
@@ -153,7 +170,7 @@ export function setup(getPage,getGeometry,button){
  <small>社内で利用が許可された予定表のみ使用してください。選択中のカレンダー用紙に日本時間で表示します。予定はメモ・Drive・PDFには保存しません。手書きや入力した内容は通常どおり同期されます。</small>
  <label>ディレクトリ（テナント）ID<input style="width:100%" autocomplete="off"></label>
  <label>アプリケーション（クライアント）ID<input style="width:100%" autocomplete="off"></label>
- <label><input type="checkbox"> 件名を表示する（非公開は「予定あり」）</label>
+ <label><input type="checkbox"> 件名を表示する（ICSの非公開予定を含む）</label>
  <button class="primary-small">Microsoft 365 に接続</button>
  <div><button>非表示</button> <button>更新</button> <button>切断</button></div>
  <output role="status"></output><div style="max-height:24vh;overflow:auto;font-size:14px"></div></div>`
@@ -174,7 +191,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc20')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc21')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -228,7 +245,7 @@ export function setup(getPage,getGeometry,button){
   if(!v)return update('新規手帳または末尾に追加したカレンダー用紙を開いてください。移動できる図は対象外です。')
   if(session.local){
    if(document.hidden)return update('一時非表示')
-   try{items=session.local.view(v,titles.checked);show();update('ICS・この期間 '+items.length+' 件（日別）'+(session.local.skipped?' ／ 未対応・形式不明 '+session.local.skipped+' 件あり。元の予定表も確認してください。':''))}
+   try{items=session.local.view(v,titles.checked,true);show();update('ICS・この期間 '+items.length+' 件（日別）'+(session.local.skipped?' ／ 未対応・形式不明 '+session.local.skipped+' 件あり。元の予定表も確認してください。':''))}
    catch(e){update(e.message)}
    return
   }
@@ -273,7 +290,7 @@ export function setup(getPage,getGeometry,button){
   try{
    const record=await calendarDB()
    if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc20')
+   const {restoreCalendar}=await import('./ics.mjs?v=rc21')
    if(session||busy)return
    session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
   }catch{alert('端末の予定を復元できません。ICSを再選択してください')}
@@ -282,5 +299,5 @@ export function setup(getPage,getGeometry,button){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件 '+(session.local.reasons?Object.entries(session.local.reasons):[['旧版・ICSを再選択してください',session.local.skipped]]).map(([k,v])=>k+' '+v+'件').join(' / '):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件 '+(session.local.reasons?Object.entries(session.local.reasons):[['旧版・ICSを再選択してください',session.local.skipped]]).map(([k,v])=>k+' '+v+'件').join(' / '):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }
