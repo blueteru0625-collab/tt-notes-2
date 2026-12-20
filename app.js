@@ -186,7 +186,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc13')
+      const {openCalendar}=await import('./calendar.mjs?v=rc14')
       openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -321,11 +321,11 @@
     window.SumiObjects?.render(page);
     contentClipboard?.render();
   }
-  let selectionPreviewKeys=null;
+  let selectionPreviewKeys=null,outlookView=null;
   function renderPage(inkOnly=false,refreshLayers=false){
     if(startScreen?.active()||pinchControl?.active()||(drawing&&!drawing.shape&&!refreshLayers))return;
     const live=notePage(),page=selectionPreviewKeys&&live?{...live,strokes:live.strokes.filter(o=>!selectionPreviewKeys.has('strokes:'+o.id)),texts:(live.texts||[]).filter(o=>!selectionPreviewKeys.has('texts:'+o.id)),objects:(live.objects||[]).filter(o=>!selectionPreviewKeys.has('objects:'+o.id))}:live,layered=C.hasLayers(page);
-    if(!inkOnly)M?.renderBackground(page,geometry(),layered);
+    if(!inkOnly){M?.renderBackground(page,geometry(),layered);outlookView?.render()}
     const c=$('ink-canvas');if(!c.width||!c.height)return;
     inkFrame||=document.createElement('canvas');
     if(inkFrame.width!==c.width)inkFrame.width=c.width;if(inkFrame.height!==c.height)inkFrame.height=c.height;
@@ -2814,6 +2814,12 @@
     const pageSummary=document.createElement('summary');pageSummary.textContent='ページ ▼';pageSummary.setAttribute('aria-label','ページの追加・削除・並べ替え');
     const pageOptions=document.createElement('div');pageOptions.className='workspace-menu-panel';
     pageOptions.append($('add-page'));
+    const outlook=document.createElement('button');outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
+    outlook.onclick=async()=>{try{
+      finishSheetText(true)
+      outlookView??=(await import('./outlook.mjs?v=rc14')).setup(notePage,geometry,outlook)
+      outlookView.open()
+    }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
     for(const [move,label] of [[false,'別メモへコピー'],[true,'別メモへ移動']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>transferPage(move);pageOptions.append(b);}
     $('delete-page').textContent='ページ削除';pageOptions.append($('delete-page'));pageMenu.append(pageSummary,pageOptions);$('background-menu').before(pageMenu);

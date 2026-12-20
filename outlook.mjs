@@ -1,0 +1,175 @@
+const redirect=new URL('./outlook-callback.html',import.meta.url).href;
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+async function msLogin(client_id,tenant){
+ if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(tenant))throw Error('ディレクトリ（テナント）IDを確認してください')
+ const auth='https://login.microsoftonline.com/'+tenant+'/oauth2/v2.0/'
+ if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(client_id))throw Error('Microsoft のアプリケーション（クライアント）IDを入力してください。');
+ const popup=window.open('about:blank','_blank','width=540,height=700');
+ if(!popup)throw Error('認証用ポップアップを許可してください。');
+ const state=crypto.randomUUID(),verifier=b64(crypto.getRandomValues(new Uint8Array(48)));
+ const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+ const shared={client_id,redirect_uri:redirect,scope:'https://graph.microsoft.com/Calendars.ReadBasic'};
+ const code=await new Promise((resolve,reject)=>{
+  function stop(){clearInterval(timer);window.removeEventListener('message',recv);popup.close()}
+  function recv(e){
+   if(e.origin!==location.origin||e.source!==popup||e.data?.type!=='tt-outlook-auth'||e.data.state!==state)return;
+   stop();if(e.data.code)resolve(e.data.code);else reject(Error('Microsoftの許可が得られませんでした。組織の設定を確認してください。'));
+  }
+  const until=Date.now()+180000;
+  const timer=setInterval(()=>{if(Date.now()>until||popup.closed){stop();reject(Error('認証画面が閉じました。ブラウザで再接続してください。'))}},1000);
+  window.addEventListener('message',recv);
+  popup.location.href=auth+'authorize?'+new URLSearchParams({...shared,state,response_type:'code',response_mode:'fragment',prompt:'select_account',code_challenge:challenge,code_challenge_method:'S256'});
+ });
+ const r=await fetch(auth+'token',{method:'POST',cache:'no-store',redirect:'error',body:new URLSearchParams({...shared,grant_type:'authorization_code',code,code_verifier:verifier})});
+ const data=await r.json();if(!r.ok||!data.access_token)throw Error('MicrosoftのSPAリダイレクトURIとアクセス許可を確認してください。');
+ if(!data.scope?.split(' ').some(x=>x.toLowerCase().split('/').pop()==='calendars.readbasic'))throw Error('Calendars.ReadBasic の許可がありません')
+ return {token:data.access_token,until:Date.now()+Math.max(0,(Number(data.expires_in)||0)-60)*1000};
+}
+const day=86400000,jst=9*3600000,iso=n=>new Date(n).toISOString().slice(0,10)
+export function period(bg){
+ const m=/^(W[1-68]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+ if(!m)return null
+ const t=m[1],d=new Date(m[2]+'T00:00:00Z')
+ if(!Number.isFinite(+d)||iso(d)!==m[2])return null
+ const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
+ return {t,days,first:+d-jst,offset:(d.getUTCDay()+6)%7}
+}
+export async function read(view,token,titles,signal){
+ const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
+ let url=base+'?'+new URLSearchParams({startDateTime:new Date(view.first).toISOString(),endDateTime:new Date(view.first+view.days*day).toISOString(),$select:'start,end,isAllDay,isCancelled,showAs'+(titles?',sensitivity,subject':''),$top:'250'})
+ const items=[]
+ for(let i=0;url;i++){
+  if(i>=20||new URL(url).origin!=='https://graph.microsoft.com')throw Error('予定表の続きが取得できません')
+  const r=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',signal,headers:{Authorization:'Bearer '+token,Prefer:'outlook.timezone="UTC"'}})
+  if(!r.ok)throw Error(r.status===401?'認証期限切れ。再接続してください':r.status===403?'アクセス拒否。会社の利用許可と権限を確認してください':'Outlook取得エラー '+r.status)
+  const data=await r.json()
+  for(const e of data.value){
+   if(e.isCancelled||e.showAs==='free')continue
+   const time=x=>Date.parse(x.dateTime.replace(/(\.\d{3})\d+/,'$1').replace(/Z?$/,'Z'))
+   const a=(time(e.start)-view.first)/60000,b=(time(e.end)-view.first)/60000
+   if(!Number.isFinite(a+b)||b<=a)continue
+   for(let j=Math.max(0,Math.floor(a/1440));j<view.days&&j*1440<b;j++)
+    items.push({j,a:Math.max(0,a-j*1440),b:Math.min(1440,b-j*1440),all:e.isAllDay,title:titles&&e.sensitivity==='normal'&&e.subject?String(e.subject).slice(0,160):'予定あり'})
+  }
+  url=data['@odata.nextLink']
+ }
+ return items.sort((a,b)=>a.j-b.j||a.a-b.a)
+}
+const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0')
+export function paint(ctx,v,items){
+ const {t,days,offset}=v
+ function chip(x,y,w,h,label){
+  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
+  ctx.font=Math.min(15,h-1)+'px sans-serif';ctx.fillStyle='#173c60';ctx.textBaseline='middle'
+  while(label.length>1&&ctx.measureText(label).width>w-9)label=label.slice(0,-2)+'…'
+  ctx.fillText(label,x+5,y+h/2);ctx.restore()
+ }
+ for(let j=0;j<days;j++){
+  const list=items.filter(e=>e.j===j),wideY=140+Math.min(5,j)*152+Math.max(0,j-5)*90,h=j<5?152:90
+  function stack(x,y,w,n,rows=list,height=20){
+   rows.slice(0,n).forEach((e,i)=>chip(x,y+i*height,w,height-1,i===n-1&&rows.length>n?'ほか '+(rows.length-n+1)+' 件':(e.all?'終日':clock(e.a))+' '+e.title))
+  }
+  function timeline(x,y,w,b,start,stop){
+   const a=list.filter(e=>!e.all&&e.b>start&&e.a<stop)
+   for(const e of a){
+    const same=a.filter(r=>e.a<r.b&&e.b>r.a),l=w/same.length
+    const top=(Math.max(e.a,start)-start)*b/(stop-start),bottom=(Math.min(e.b,stop)-start)*b/(stop-start)
+    chip(x+l*same.indexOf(e),y+top,l-1,Math.max(3,bottom-top-.5),e.title)
+   }
+  }
+  if(t==='W8'){
+   for(let k=0;k<3;k++)timeline(116+228*k,wideY,113,h,420+300*k,720+300*k)
+   stack(915,wideY+3,350,1,list.filter(e=>e.all||e.b<=420||e.a>=1320))
+  }else if(t==='W1'||t==='T1'||t==='D1'){
+   const w=t==='D1'?320:686/days,x=78+j*w
+   timeline(x,175,w,880,360,1320);stack(x+1,121,w-2,1,list.filter(e=>e.all||e.b<=360||e.a>=1320),17)
+  }else if(t==='M3')stack(113,161+j*30,320,1,list,25)
+  else if(t[0]==='M'){
+   const b=(t==='M1'?910:650)/Math.ceil((offset+days)/7),k=j+offset
+   stack(35+k%7*105,194+Math.floor(k/7)*b,99,Math.floor((b-30)/19),list,19)
+  }else if(t==='W2'||t==='W3')stack(113,144+133*j,t==='W2'?247:603,6)
+  else if(t==='T2')for(let k=0;k<3;k++)stack(34+j*247,211+k*180,229,7,list.filter(e=>(e.a<720?0:e.a<1080?1:2)===k))
+  else if(t==='D2')stack(32,165,730,5)
+  else if(t==='W6')for(let k=0;k<2;k++)timeline(154,wideY+k*h/2+15,608,h/2-15,360+480*k,840+480*k)
+  else for(let k=0;k<2;k++)stack(150,wideY+k*h/2+2,t==='W5'?300:600,j<5?3:2,list.filter(e=>Number(e.a>=720)===k))
+ }
+}
+export function setup(getPage,getGeometry,button){
+ const dlg=document.createElement('dialog')
+ dlg.style.cssText='width:min(500px,94vw);max-height:90dvh;overflow:auto;padding:18px;border:1px solid #bed2df;border-radius:12px;color:#203a54'
+ dlg.innerHTML=`<div style="display:grid;gap:10px"><div class="dialog-head"><h2>Outlook 予定表</h2><button type="button" aria-label="閉じる">×</button></div>
+ <small>社内で許可された場合に接続してください。選択中のカレンダー用紙に日本時間で表示します。予定はメモ・Drive・PDFには保存しません。手書きや入力した内容は通常どおり同期されます。</small>
+ <label>ディレクトリ（テナント）ID<input style="width:100%" autocomplete="off"></label>
+ <label>アプリケーション（クライアント）ID<input style="width:100%" autocomplete="off"></label>
+ <label><input type="checkbox"> 件名も取得する（非公開は「予定あり」）</label>
+ <button class="primary-small">Microsoft 365 に接続</button>
+ <div><button>非表示</button> <button>更新</button> <button>切断</button></div>
+ <output role="status"></output><div style="max-height:24vh;overflow:auto;font-size:14px"></div></div>`
+ document.body.append(dlg)
+ const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
+ const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
+ const layer=document.createElement('canvas')
+ layer.id='tt-outlook-overlay'
+ layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0'
+ layer.setAttribute('aria-hidden','true');document.getElementById('background-canvas').after(layer)
+ let session,enabled=false,items=[],key='',job,timer,expiry,busy=false
+ function update(msg){
+  status.textContent=msg;button.textContent='Outlook 予定表'+(enabled?' ●':'')
+  toggle.textContent=enabled?'非表示':'表示';toggle.disabled=!session;refresh.disabled=!enabled
+  disconnect.disabled=!session;login.disabled=busy||!!session;tenant.disabled=client.disabled=busy||!!session
+  rows.replaceChildren()
+  const v=period(getPage()?.background)
+  if(v&&enabled&&dlg.open)for(const e of items){
+   const row=document.createElement('div');row.style.padding='5px 0';row.textContent=iso(v.first+jst+e.j*day).slice(5)+'　'+(e.all?'終日':clock(e.a)+'–'+clock(e.b))+'　'+e.title;rows.append(row)
+  }
+ }
+ function clear(){job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
+ function stop(msg='切断しました'){clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
+ function show(){
+  const p=getPage(),bg=p?.background,v=period(bg)
+  if(!enabled||!v||!items.length||document.hidden)return
+  const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=/W[4568]/.test(v.t)?1600:800
+  layer.width=Math.min(3200,document.getElementById('ink-canvas').width);layer.height=Math.min(3200,document.getElementById('ink-canvas').height)
+  const ctx=layer.getContext('2d'),x=layer.width*g.zoom/g.w,y=layer.height*g.zoom/g.h
+  ctx.setTransform(x*bg.w/w,0,0,y*bg.h/1120,x*(bg.x-g.x),y*(bg.y-g.y));paint(ctx,v,items)
+ }
+ function render(force=false){
+  if(!enabled)return
+  if(Date.now()>=session.until)return stop('期限切れです。再接続してください')
+  const p=getPage(),v=period(p?.background),id=p?.id+'|'+p?.background?.asset?.id
+  if(!force&&id===key){if(items.length&&layer.dataset.geo!==JSON.stringify([p.background,getGeometry()]))show();return}
+  key=id;clear()
+  if(!v)return update('新規手帳または末尾に追加したカレンダー用紙を開いてください。移動できる図は対象外です。')
+  if(document.hidden||!navigator.onLine||window.SumiOffline?.localOnly)return update('オンラインで再表示してください')
+  update('取得中…')
+  const request=job=new AbortController()
+  timer=setTimeout(async()=>{
+   try{
+    const result=await read(v,session.token,titles.checked,request.signal)
+    if(request!==job)return
+    items=result;show();update('表示中・'+items.length+' 件（日別）　日本時間')
+   }catch(e){if(request!==job)return;if(e.message.startsWith('認証'))return stop(e.message);update(e.message.startsWith('アクセス')?e.message:'取得できません。接続状態・アクセス許可を確認してください。')}
+  },200)
+ }
+ login.onclick=async()=>{
+  if(busy||session)return
+  if(!navigator.onLine||window.SumiOffline?.localOnly)return update('オンラインにしてください')
+  busy=true;update('Microsoft の認証を待っています')
+  try{
+   session=await msLogin(client.value.trim(),tenant.value.trim())
+   expiry=setTimeout(()=>stop('認証期限切れです。再接続してください'),Math.max(0,session.until-Date.now()))
+   enabled=true;render(true)
+  }catch(e){stop(e.message)}finally{busy=false;update(status.textContent)}
+ }
+ toggle.onclick=()=>{enabled=!enabled;if(enabled)render(true);else{clear();update('非表示')}} 
+ titles.onchange=()=>{if(enabled)render(true)}
+ refresh.onclick=()=>render(true);disconnect.onclick=()=>stop()
+ close.onclick=()=>dlg.close();dlg.onclose=()=>rows.replaceChildren()
+ const open=()=>{dlg.showModal();update(status.textContent)}
+ document.addEventListener('visibilitychange',()=>render(true))
+ window.addEventListener('online',()=>render(true));window.addEventListener('offline',()=>render(true))
+ window.addEventListener('pagehide',()=>stop())
+ setInterval(()=>{if(enabled&&!document.hidden)render(true)},300000)
+ update('未接続。認証はこの画面を開いている間のみ有効です。')
+ return {open,render}
+}
