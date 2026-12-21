@@ -1659,9 +1659,13 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .paper-outer>.paper{flex-shrink:0}
 
 .start-header h1#start-heading{padding:0;background:transparent;border:0;max-width:100%}
-.start-tabs,.cal-views{display:flex;gap:6px;flex-wrap:wrap}
-.start-tabs button{font:inherit;font-size:clamp(15px,2vw,24px);border-radius:6px;padding:7px 10px;background:white;color:#597189}
-.start-tabs button[aria-pressed=true]{background:#e6eef6;color:#213a55;border-bottom:3px solid #4276a1}
+ .cal-views{display:flex;gap:6px;flex-wrap:wrap}
+.start-header h1#start-heading{flex:1 1 100%;background:transparent;box-shadow:none;outline:none}
+.start-tabs{display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid #cedbe6;width:100%;padding:0;box-shadow:none}
+.start-tabs button{font:inherit;font-size:clamp(15px,2vw,19px);border:0!important;border-bottom:3px solid transparent!important;border-radius:7px 7px 0 0;padding:10px 18px;background:transparent;color:#64788c;box-shadow:none!important;margin-bottom:-1px;white-space:nowrap}
+.start-tabs button[aria-selected=true]{background:#edf4f9;color:#213a55;border-bottom-color:#28799e!important;font-weight:700}
+.start-tabs button:hover{background:#f0f5f9}
+.start-tabs button:focus-visible{outline:2px solid #28799e;outline-offset:-3px}
 .calendar-mode>.start-header>:not(h1),.calendar-mode>:not(.start-header):not(.calendar-library){display:none!important}
 .cal-views{margin:20px 0 26px;gap:10px}
 .cal-views button{font-size:16px;padding:14px 19px}

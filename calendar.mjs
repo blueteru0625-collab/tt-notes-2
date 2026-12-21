@@ -7,8 +7,19 @@ export function range(t,raw,count){
  const at=i=>m?new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+i,1)):plus(first,i*step)
  return Array.from({length:count},(_,i)=>[at(i),plus(at(i+1),-1)])
 }
+// W7 is the new weekly paper. W8/W9 keep their original coordinates.
+export function weeklyLayout(work=false,solo=false){
+ const edge=solo?1575:940, split=960, first=87, unit=(edge-first)/2.6, h=work?188:164, weekendY=140+5*h;
+ const columns=[unit,unit,unit*.6].map((w,i)=>({x:first+unit*i,w}));
+ const box=j=>{
+  if(j<5)return {x:24,y:140+j*h,w:edge-24,h};
+  return {x:24+(j-5)*(edge-24)/2,y:weekendY,w:(edge-24)/2,h:1080-weekendY};
+ };
+ const memo=j=>j<5?{x:1055,y:140+j*h,w:510,h:128,lines:4}:{x:990+(j-5)*296,y:weekendY+28,w:278,h:64,lines:2};
+ return {edge,split,columns,box,memo,weekendY};
+}
 export function draw(c,t,[d,end],family,opts={}){
- const work=opts.work&&['W8','W1'].includes(t),solo=opts.noMemo&&t==='W8',colWidth=solo?496:228
+ const modern=t==='W8'&&!opts.legacy,work=opts.work&&['W8','W1'].includes(t),solo=opts.noMemo&&t==='W8',colWidth=solo?496:228
  if(work)end=plus(d,4)
  const wide=/W[4568]/.test(t),w=wide?1600:800,h=1120
  c.width=w*2;c.height=h*2
@@ -19,6 +30,37 @@ export function draw(c,t,[d,end],family,opts={}){
  F(28,89,t[0]=='M'?d.getUTCFullYear()+'年 '+(d.getUTCMonth()+1)+'月':date(d)+(t[0]=='D'?'  '+'月火水木金土日'[wd(d)]:'  —  '+date(end)),32,navy,700)
  F(519,45,(solo?'週間・予定のみ':types[t])+(work?'　月〜金':''),16,muted)
  function memo(x,y,width,height,title='',todo=false){F(x,y+19,title,17,muted,600);for(let k=y+55;k<y+height;k+=34){L(x,k,x+width,k);if(todo)F(x,k-7,'□',18,muted)}}
+ if(modern){
+  const l=weeklyLayout(work,solo);
+  if(!solo){R(956,0,8,h,'#e6ecef');F(984,89,'日別メモ',31,navy,700)}
+  for(const [k,b] of l.columns.entries()){
+   R(b.x,104,b.w-1,35,'#eaf0f4');F(b.x+10,128,['午前','午後','夜'][k],17,navy,700);
+   F(b.x+58,128,['08:00 – 13:00','13:00 – 18:00','18:00 – 21:00'][k],15,muted);
+  }
+  for(let j=0;j<(work?5:7);j++){
+   const a=plus(d,j),b=l.box(j),weekend=j>=5;
+   if(weekend)R(b.x,b.y,b.w,b.h,j===5?'#f2f7fc':'#fff4f1');
+   L(b.x,b.y,b.x+b.w,b.y,'#91aab9');
+   if(weekend){F(b.x+8,b.y+23,label(a),19,col(a),700);if(j===6)L(b.x,b.y,b.x,b.y+b.h,'#91aab9')}
+   else{
+    F(32,b.y+40,day(a),30,col(a),700);F(42,b.y+66,'月火水木金土日'[j],18,col(a));
+    for(const [k,z] of l.columns.entries()){
+     L(z.x,b.y,z.x,b.y+b.h,'#91aab9');
+     if(k===2){R(z.x+1,b.y+b.h*.6,z.w-3,b.h*.4,'#edf4ef');L(z.x,b.y+b.h*.6,z.x+z.w-2,b.y+b.h*.6,'#b4cec1');F(z.x+4,b.y+b.h*.6+14,'終日',13,green,700)}
+     for(let q=0;q<(k===2?6:10);q++){const u=b.y+q*b.h/10;if(q)L(z.x+27,u,z.x+z.w-2,u,q%2?'#e4ebef':'#c7d5de');if(!(q%2))F(z.x+4,u+13,8+k*5+q/2,12,muted)}
+     if(family){ctx.setLineDash([5,4]);L(z.x+z.w*.5,b.y+2,z.x+z.w*.5,b.y+b.h-2,green);ctx.setLineDash([])}
+    }
+   }
+   if(!solo){
+    const m=l.memo(j),mx=weekend?m.x-6:984,mw=weekend?290:592;
+    if(weekend)R(mx,b.y,mw,b.h,j===5?'#f2f7fc':'#fff4f1');
+    L(mx,b.y,mx+mw,b.y,'#91aab9');if(j===6)L(mx,b.y,mx,b.y+b.h,'#91aab9');
+    F(weekend?m.x:984,b.y+(weekend?23:31),label(a),18,col(a),700);
+    for(let k=1;k<=m.lines;k++)L(m.x,m.y+k*32,m.x+m.w,m.y+k*32);
+   }
+  }
+  L(24,1080,l.edge,1080,navy);if(!solo)L(984,1080,1576,1080,navy);return;
+ }
  if(wide){
  if(!solo){R(795,0,10,h,'#e6ecef');F(838,89,'日別メモ',31,navy,700)}
  let y=140
@@ -76,7 +118,7 @@ export function openCalendar(fresh,commit,auto=null){
  if(auto){
   const {t,raw}=auto,pair=range(t,raw,1)[0],c=document.createElement('canvas')
   draw(c,t,pair,false)
-  return commit('new',1,types[t]+' '+date(pair[0]),async()=>({blob:await new Promise(r=>c.toBlob(r,'image/png')),name:(t==='W8'?'W9':t)+'-'+date(pair[0])+'.png',wide:c.width>c.height}))
+  return commit('new',1,types[t]+' '+date(pair[0]),async()=>({blob:await new Promise(r=>c.toBlob(r,'image/png')),name:(t==='W8'?'W7':t)+'-'+date(pair[0])+'.png',wide:c.width>c.height}))
  }
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(750px,95vw);max-height:92dvh;overflow:auto;padding:16px;color:#203a54;border:1px solid #cbdbe4;border-radius:14px'
@@ -111,7 +153,7 @@ export function openCalendar(fresh,commit,auto=null){
  if(k)draw(preview,t,list[k],f)
  const blob=await new Promise(resolve=>preview.toBlob(resolve,'image/png'))
  if(!blob)throw Error('画像を作成できません。枚数を減らしてください')
- return {blob,name:(t==='W8'?'W9':t)+'-'+date(list[k][0])+'.png',wide:preview.width>preview.height}
+ return {blob,name:(t==='W8'?'W7':t)+'-'+date(list[k][0])+'.png',wide:preview.width>preview.height}
  })
  dlg.close()
  }catch(e){close.disabled=form.querySelector('fieldset').disabled=false;update();status.textContent=e.message}

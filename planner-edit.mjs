@@ -4,10 +4,13 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  const ink=document.createElement('canvas');ink.className='planner-ink';ink.setAttribute('aria-label','手帳の編集面');spread.insertBefore(ink,ruled);
  const tools=d.querySelector('#edit-tools'),status=d.querySelector('#edit-status'),file=d.querySelector('#planner-image');
  const color=tools.querySelector('[type=color]'),size=tools.querySelector('#pen-size'),obj=tools.querySelector('#object-kind');
+ const penPrefs={pen:{size:'4',color:'#213a55'},pencil:{size:'3',color:'#46505a'},marker:{size:'6',color:'#f6d34b'}};
  let mode='browse',spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],images=new Map(),loading=new Set(),frame=0;
  const say=t=>status.textContent=t;
  const active=()=>busy||!!pointer||!!textbox;
  function setMode(next){
+  if(mode!==next&&penPrefs[mode])penPrefs[mode]={size:size.value,color:color.value};
+  if(mode!==next&&penPrefs[next]){size.value=penPrefs[next].size;color.value=penPrefs[next].color}
   mode=next;
   for(const b of tools.querySelectorAll('[data-mode]')){b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
   ink.style.pointerEvents=mode==='browse'?'none':'auto';
@@ -25,7 +28,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   const amount=Number(gesture.size)||4;
   let path=points;
   if(['rect','ellipse','line','arrow'].includes(gesture.mode)){path=C.shapePoints(gesture.mode,points[0],points.at(-1),amount)||points}
-  return {id:gesture.id,tool:gesture.mode==='marker'?'marker':'pen',color:gesture.color,size:amount,points:path,...(['rect','ellipse','line','arrow'].includes(gesture.mode)?{shape:gesture.mode}:{})};
+  return {id:gesture.id,tool:['marker','pencil'].includes(gesture.mode)?gesture.mode:'pen',color:gesture.color,size:amount,points:path,...(['rect','ellipse','line','arrow'].includes(gesture.mode)?{shape:gesture.mode}:{})};
  }
  function render(){
   if(!spec||!ink.width)return;

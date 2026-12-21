@@ -28,7 +28,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc24';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc25';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),settings);
@@ -78,7 +78,9 @@ window.TTStart=(()=>{
   more.type='button';more.hidden=true;
   library.append(header,status,grid,more);screen.append(sidebar,library);
   document.getElementById('app').append(screen);
-  const tabs=el('div','start-tabs'),memoTab=button('■メモ一覧',()=>chooseTab(false)),calendarTab=button('■カレンダー一覧',()=>chooseTab(true))
+  const tabs=el('div','start-tabs'),memoTab=button('メモ一覧',()=>chooseTab(false)),calendarTab=button('カレンダー一覧',()=>chooseTab(true))
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','一覧の切替');
+  for(const b of [memoTab,calendarTab]){b.setAttribute('role','tab');b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?memoTab:e.key==='End'?calendarTab:b===memoTab?calendarTab:memoTab;next.click();next.focus()}}}
   tabs.append(memoTab,calendarTab);heading.replaceChildren(tabs)
   let calendarMode=false
   const calendarPanel=el('section','calendar-library')
@@ -86,16 +88,16 @@ window.TTStart=(()=>{
   function chooseTab(showCalendar){
    calendarMode=showCalendar
    library.classList.toggle('calendar-mode',calendarMode)
-   memoTab.setAttribute('aria-pressed',String(!calendarMode))
-   calendarTab.setAttribute('aria-pressed',String(calendarMode))
+   memoTab.setAttribute('aria-selected',String(!calendarMode))
+   calendarTab.setAttribute('aria-selected',String(calendarMode));memoTab.tabIndex=calendarMode?-1:0;calendarTab.tabIndex=calendarMode?0:-1
    calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false
    key='';refresh()
   }
-  memoTab.setAttribute('aria-pressed','true');calendarTab.setAttribute('aria-pressed','false')
+  memoTab.setAttribute('aria-selected','true');calendarTab.setAttribute('aria-selected','false');calendarTab.tabIndex=-1
   function renderCalendars(){
    const entries=[]
    for(const n of h.notes())for(const [i,p] of (n.pages||[]).entries()){
-    const m=/^(W[1-689]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(p.background?.asset?.name)
+    const m=/^(W[1-9]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)(?:-[a-z0-9-]+)?\.png$/.exec(p.background?.asset?.name)
     if(m)entries.push({n,p,i,day:m[2],type:m[1]})
    }
    entries.sort((a,b)=>b.day.localeCompare(a.day)||b.n.updatedAt-a.n.updatedAt)
@@ -113,7 +115,7 @@ window.TTStart=(()=>{
     const b=button('',()=>run(b,()=>h.calendarPage(n.id,p.id)))
     b.className='start-card calendar-entry'
     const sample=(p.texts||[]).map(x=>x.text).filter(Boolean).join('　').slice(0,100)
-    b.append(el('small','',day+'　'+(type==='W8'?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
+    b.append(el('small','',day+'　'+(['W8','W9'].includes(type)?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
     cards.append(b)
    }
    calendarPanel.append(cards)

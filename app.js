@@ -182,19 +182,28 @@
     n.pageIndex=0;
   }
   function calPage(){
-    const bg=notePage()?.background,m=/^(W[1-689]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+    const bg=notePage()?.background,m=/^(W[1-9]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)(?:-[a-z0-9-]+)?\.png$/.exec(bg?.asset?.name)
     return m&&{bg,type:m[1],day:m[2]}
   }
   function calendarPoint(point){
     const p=calPage();if(!p)return
     const {bg,type}=p
-    return {...p,x:(point[0]-bg.x)/bg.w*(/^W[45689]$/.test(type)?1600:800),y:(point[1]-bg.y)/bg.h*1120}
+    return {...p,x:(point[0]-bg.x)/bg.w*(/^W[456789]$/.test(type)?1600:800),y:(point[1]-bg.y)/bg.h*1120}
+  }
+  function diaryBox(page,j){
+    if(/^W7-/.test(page?.background?.asset?.name||'')){
+      const work=/-work(?:-|\.)/.test(page.background.asset.name),h=work?188:164;
+      return j<5?{x:1055,top:140+j*h,w:510,lines:4}:{x:990+(j-5)*296,top:140+5*h+28,w:278,lines:2}
+    }
+    return {x:910,top:j<5?140+j*152:900+(j-5)*90,w:650,lines:j<5?4:2}
   }
   function dailyMemo(pos){
     const {bg,y,day}=pos,page=notePage(),note=current()
-    if(y<140||y>=1080||pos.x<828||pos.x>1575)return
-    const j=y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90),top=j<5?140+j*152:900+(j-5)*90
-    const lines=j<5?4:2,id='tt-day-'+j,old=page.texts?.find(a=>a.id===id)
+    const modern=pos.type==='W7',work=/-work(?:-|\.)/.test(bg.asset.name),h=work?188:164,end=140+5*h;
+    if(y<140||y>=1080||pos.x<(modern?984:828)||pos.x>1575||/-nomemo(?:-|\.)/.test(bg.asset.name))return
+    const j=modern?(y<end?Math.floor((y-140)/h):pos.x<1280?5:6):(y<900?Math.floor((y-140)/152):5+Math.floor((y-900)/90));
+    if(work&&j>=5)return
+    const {x,top,w,lines}=diaryBox(page,j),id='tt-day-'+j,old=page.texts?.find(a=>a.id===id)
     const date=new Date(Date.parse(day)+j*86400000).toISOString().slice(0,10)
     if(document.getElementById('tt-rule-input'))return
     const a=document.createElement('textarea');a.id='tt-rule-input';a.value=old?.text||''
@@ -202,7 +211,7 @@
     const g=geometry(),scale=canvas.getBoundingClientRect().width*g.zoom/g.w
     const unit=bg.h/1120*scale
     a.style.cssText='position:absolute;z-index:25;resize:none;padding:0;border:0;outline:1px solid #7197b5;background:#fffef6ed;color:#213a55;box-sizing:border-box;font-family:sans-serif;overflow:auto'
-    Object.assign(a.style,{left:canvas.offsetLeft+(bg.x+910*bg.w/1600-g.x)*scale+'px',top:canvas.offsetTop+(bg.y+top*bg.h/1120-g.y)*scale+'px',width:bg.w*650/1600*scale+'px',height:lines*32*unit+'px',fontSize:20*unit+'px',lineHeight:32*unit+'px'})
+    Object.assign(a.style,{left:canvas.offsetLeft+(bg.x+x*bg.w/1600-g.x)*scale+'px',top:canvas.offsetTop+(bg.y+top*bg.h/1120-g.y)*scale+'px',width:bg.w*w/1600*scale+'px',height:lines*32*unit+'px',fontSize:20*unit+'px',lineHeight:32*unit+'px'})
     const commit=bindDiary(a,note,page,j)
     a.onblur=()=>{if(commit())a.remove();else a.focus()}
     a.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'&&!e.isComposing){a.value=page.texts.find(t=>t.id===id)?.text||'';a.blur()}}
@@ -210,8 +219,8 @@
   }
   function bindDiary(a,note,page,j){
     a.dataset.noteId=note.id
-    const id='tt-day-'+j,bg=page.background,lines=j<5?4:2,top=j<5?140+j*152:900+(j-5)*90
-    const ctx=document.createElement('canvas').getContext('2d'),size=20*bg.w/1600,width=650*bg.w/1600
+    const id='tt-day-'+j,bg=page.background,{x,top,w,lines}=diaryBox(page,j)
+    const ctx=document.createElement('canvas').getContext('2d'),size=20*bg.w/1600,width=w*bg.w/1600
     ctx.font=size+'px sans-serif'
     let last=page.texts?.find(t=>t.id===id)?.text||'',history=false
     a.value=last
@@ -229,7 +238,7 @@
       a.setCustomValidity('')
       if(!history&&page===notePage()){beforeContentChange(['texts']);history=true}
       page.texts=(page.texts||[]).filter(t=>t.id!==id)
-      if(a.value)page.texts.push({id,text:a.value,x:bg.x+910*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,size,width,lineHeight:32*bg.h/1120,color:'#213a55'})
+      if(a.value)page.texts.push({id,text:a.value,x:bg.x+x*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,size,width,lineHeight:32*bg.h/1120,color:'#213a55'})
       last=a.value;scheduleSave(note);if(page===notePage())renderPage();return true
     }
     a.oninput=e=>{a.setCustomValidity('');if(!e.isComposing)commit()}
@@ -288,8 +297,8 @@
     try{return await job}finally{plannerWrites.delete(spec.name)}
   }
   async function ensureWeeklyPaper(monday){
-    const name='W9-'+monday+'.png',found=findPlannerPaper(name)||findPlannerPaper('W8-'+monday+'.png');if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc24'),canvas=document.createElement('canvas')
+    const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
+    const {draw,range}=await import('./calendar.mjs?v=rc25'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -321,11 +330,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc24')
+      const mod=await import('./outlook.mjs?v=rc25')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc24')
+      const {openPlanner}=await import('./planner.mjs?v=rc25')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -338,13 +347,13 @@
           }
           await calendarDialog(true,{t,raw})
         }catch{toast('用紙を開けませんでした')}
-      },startScreen?.active()?null:mod.period(notePage()?.background),saved,action,(a,monday,j)=>{
-        const name='W9-'+monday+'.png'
+      },startScreen?.active()?null:mod.period(notePage()?.background),saved,action,(a,monday,j,layout)=>{
+        const name='W7-'+monday+'.png'
         const find=()=>{
-          for(const target of [name,'W8-'+monday+'.png'])for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder'){
-            const p=n.pages?.find(p=>p.background?.asset?.name===target)
-            if(p)return [n,p]
-          }
+          const modern=findPlannerPaper(name),legacy=findPlannerPaper('W9-'+monday+'.png')||findPlannerPaper('W8-'+monday+'.png');
+          const hasText=pair=>pair?.[1].texts?.some(x=>x.id==='tt-day-'+j&&x.text);
+          // Keep existing diary entries reachable when a new-layout ink page is created.
+          return layout==='legacy'?(legacy||modern):(hasText(modern)?modern:hasText(legacy)?legacy:modern||legacy);
         }
         const found=find()
         if(found){bindDiary(a,...found,j);return}
@@ -372,7 +381,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc24')
+      const {openCalendar}=await import('./calendar.mjs?v=rc25')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -831,7 +840,7 @@
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&sheetEditing?.moveMode){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),t=sheetEditing.page.texts.find(t=>t.id===sheetEditing.id);if(t){if(t.x!==point[0]||t.y!==point[1])beforeSheetTextChange();t.x=point[0];t.y=point[1];sheetEditing.moveMode=false;$('sheet-text-editor')?.classList.remove('moving');$('sheet-text-move').setAttribute('aria-pressed','false');positionSheetEditor();scheduleSave(current());renderPage();}return;}
     // A deliberate tap starts the next free-text box; a slide only scrolls.
     // Existing text moves only through its explicit Move control.
-    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),pos=calendarPoint(point);if(pos&&/^W[45689]$/.test(pos.type)&&pos.x>=828){finishSheetText(true);dailyMemo(pos);return}if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
+    if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='body'){inkRect=null;inkGeometry=null;const point=getCanvasCoords(e),pos=calendarPoint(point);if(pos&&/^W[456789]$/.test(pos.type)&&pos.x>=(pos.type==='W7'?984:828)){finishSheetText(true);dailyMemo(pos);return}if(!sheetEditing){const table=tableAt(notePage(),point);if(table){openTableEditor(table);return;}openSheetText(point,true);}placeBodyCaret(point);return;}
     if(e.type==='pointerup'&&!g.moved&&!g.blocked&&!textPointers.size&&tool==='text'){
       inkRect=null;inkGeometry=null;const point=getCanvasCoords(e);finishSheetText();setTool('body');openSheetText(point,true);
     }
@@ -2439,7 +2448,7 @@
     svg.firstElementChild.setAttribute('points',C.calloutOutline(w,h).map(point=>point.join(',')).join(' '));
   }
   function openSheetText(point,body=false,objectId,options={}){
-    if(body&&/^W[45689]$/.test(calPage()?.type)&&!C.bodyText(notePage())?.text){
+    if(body&&/^W[456789]$/.test(calPage()?.type)&&!C.bodyText(notePage())?.text){
       const pos=calendarPoint(point);if(pos&&point[1]!==0)dailyMemo(pos)
       return
     }
@@ -3020,7 +3029,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc24')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc25')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3720,7 +3729,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc24').then(mod=>{
+    void import('./outlook.mjs?v=rc25').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

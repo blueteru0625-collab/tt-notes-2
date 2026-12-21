@@ -1,4 +1,5 @@
-import {calendarPayload,calendarRecord} from './calendar-sync.mjs?v=rc24'
+import {weeklyLayout} from './calendar.mjs?v=rc25'
+import {calendarPayload,calendarRecord,coverageForMonth,activeCalendarDelta,combinedCalendar} from './calendar-sync.mjs?v=rc25'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -28,12 +29,12 @@ async function msLogin(client_id,tenant){
 }
 const day=86400000,jst=9*3600000,iso=n=>new Date(n).toISOString().slice(0,10)
 export function period(bg){
- const m=/^(W[1-689]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)(?:-((?:work|nomemo|spread)(?:-[a-z0-9-]+)?))?\.png$/.exec(bg?.asset?.name)
+ const m=/^(W[1-9]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)(?:-((?:work|nomemo|spread)(?:-[a-z0-9-]+)?))?\.png$/.exec(bg?.asset?.name)
  if(!m)return null
- const t=m[1]==='W9'?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
+ const t=['W7','W9'].includes(m[1])?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
  if(!Number.isFinite(+d)||iso(d)!==m[2])return null
  const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
- const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),noMemo=variant.split('-').includes('nomemo')||t==='D1'&&spread;return {t,legacy:m[1]==='W8',days:work?5:days,work,spread,noMemo,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
+ const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),noMemo=variant.split('-').includes('nomemo')||t==='D1'&&spread;return {t,legacy:m[1]==='W8',modern:m[1]==='W7',days:work?5:days,work,spread,noMemo,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
 }
 export async function read(view,token,titles,signal){
  const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
@@ -143,7 +144,19 @@ export function paint(ctx,v,items,hits=[]){
    }
    if(group.length)flush()
   }
-  if(t==='W8'&&!v.legacy){
+  if(t==='W8'&&v.modern){
+   const l=weeklyLayout(v.work,v.noMemo),b=l.box(j);
+   if(j>=5){
+    // A single chronological list, including all-day and off-hours events.
+    const rows=list, cap=Math.max(1,Math.floor((b.h-29)/18));
+    stack(b.x+7,b.y+28,b.w-14,cap,rows,Math.max(17,(b.h-29)/cap));
+   }else{
+    for(const [k,z] of l.columns.entries())timeline(z.x+29,b.y,z.w-31,b.h*(k===2?.6:1),480+k*300,k===2?1260:780+k*300);
+    const z=l.columns[2],all=list.filter(e=>e.all),limit=3,step=(b.h*.4-16)/Math.max(1,Math.min(limit,all.length));
+    all.slice(0,limit).forEach((e,i)=>chip(z.x+3,b.y+b.h*.6+15+i*step,z.w-5,Math.max(1,step-1),i===limit-1&&all.length>limit?'ほか '+(all.length-i)+' 件':e.title,e));
+    stack(25,b.y+72,60,2,list.filter(e=>!e.all&&(e.b<=480||e.a>=1260)),25);
+   }
+  }else if(t==='W8'&&!v.legacy){
    const stepX=v.noMemo?496:228
    timeline(116,wideY,stepX-30,h,480,780)
    timeline(116+stepX,wideY,stepX-30,h,780,1080)
@@ -196,7 +209,7 @@ export function setup(getPage,getGeometry,button){
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
  const picker=document.createElement('div')
- picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含む最新版を端末とDriveの非公開アプリ領域に保存し、接続済み端末へ同期します。再選択で全件置換。</small>`
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含む最新版を端末とDriveの非公開アプリ領域に保存し、接続済み端末へ同期します。こちらはベースの全件置換。差分は手帳のICSメニューから更新できます。</small>`
  const input=picker.querySelector('input')
  const direct=document.createElement('details')
  direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
@@ -204,65 +217,78 @@ export function setup(getPage,getGeometry,button){
  direct.append(tenant.parentElement,client.parentElement,login)
  const feedback=document.createElement('small');picker.append(feedback)
  let version=0,handle=null,loadedAt=""
- let record=null,restoreJob=null,cloudJob=null,writeQueue=Promise.resolve(),syncAgain=false,cloudStatus='予定表未確認',lastChecked=0;
+ let record=null,deltaRecord=null,deltaHandle=null,restoreJob=null,cloudJob=null,writeQueue=Promise.resolve(),syncAgain=false,cloudStatus='予定表未確認',lastChecked=0;
  const publishStatus=msg=>{cloudStatus=msg;window.dispatchEvent(new CustomEvent('tt-calendar-status'))};
  const change=()=>window.dispatchEvent(new CustomEvent('tt-calendar-change'));
  const account=()=>globalThis.TTStorage?.getItem('drive_account')||globalThis.TTDrive?.state()?.account||'';
- function saveRecord(next,expected=undefined){
+ const currentRecord=slot=>slot==='delta'?deltaRecord:record;
+ const storageKey=slot=>slot==='delta'?'ics-delta':'ics';
+ const pending=()=>record?.pending||deltaRecord?.pending&&activeCalendarDelta(record,deltaRecord);
+ function saveRecord(next,expected=undefined,slot='current'){
   const operation=async()=>{
-   if(expected!==undefined&&record!==expected)return false
-   await calendarDB(next);record=next;return true
+   if(expected!==undefined&&currentRecord(slot)!==expected)return false
+   await calendarDB(next,storageKey(slot));if(slot==='delta')deltaRecord=next;else record=next;return true
   };
   const result=writeQueue.then(operation,operation);writeQueue=result.catch(()=>{});return result;
  }
- async function showRecord(next,resetHandle=true){
+ async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc24')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc25')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
-  else{session={local:restoreCalendar(next.data),until:Infinity};enabled=true;loadedAt=next.stamp;titles.checked=!!next.titles;key='';render(true)}
+  else{
+   const base=restoreCalendar(next.data),delta=activeCalendarDelta(next,deltaRecord)?restoreCalendar(deltaRecord.data):null;
+   session={local:combinedCalendar(base,delta,deltaRecord?.coverage),until:Infinity};enabled=true;loadedAt=next.stamp;if(updateTitles)titles.checked=!!next.titles;key='';render(true)
+  }
   if(resetHandle)handle=null;
   change()
  }
- function makeRecord(data,deleted=false){
-  const updatedAt=Math.max(Date.now(),(record?.updatedAt||0)+1)
-  return {data,deleted,updatedAt,stamp:new Date(updatedAt).toLocaleString('ja-JP'),titles:titles.checked,revision:record?.revision||'',mutationId:crypto.randomUUID(),account:account(),pending:true};
+ function makeRecord(data,deleted=false,slot='current',meta={}){
+  const prev=currentRecord(slot),updatedAt=Math.max(Date.now(),(prev?.updatedAt||0)+1);
+  return {data,deleted,updatedAt,stamp:new Date(updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}),titles:titles.checked,revision:prev?.revision||'',mutationId:crypto.randomUUID(),account:account(),pending:true,...meta};
  }
  async function syncCalendar(force=false,manual=false){
   await restore()
-  if(window.SumiOffline?.localOnly||!navigator.onLine){publishStatus(record?.pending?'端末保存済・送信待ち':'オフライン・端末の予定を表示');return}
+  if(window.SumiOffline?.localOnly||!navigator.onLine){publishStatus(pending()?'端末保存済・送信待ち':'オフライン・端末の予定を表示');return}
   if(!manual&&globalThis.TTStorage?.getItem('tt_auto_sync')==='false'){publishStatus('自動同期OFF');return}
-  if(!globalThis.TTDrive?.connected()){publishStatus(record?.pending?'端末保存済・Drive接続待ち':'Driveへの接続が必要');return}
+  if(!globalThis.TTDrive?.connected()){publishStatus(pending()?'端末保存済・Drive接続待ち':'Driveへの接続が必要');return}
   if(cloudJob){if(force)syncAgain=true;return cloudJob}
   if(!force&&Date.now()-lastChecked<8000)return
   cloudJob=(async()=>{
-   const current=record,who=account();
-   if(!who)throw Error('Googleアカウントを確認できません')
-   if(current?.account&&current.account!==who)throw Error('別のGoogleアカウントの予定は同期しません')
-   publishStatus(current?.pending?'ICSを送信中…':'予定の最新版を確認中…')
-   let result;
-   if(current?.pending){
-    result=await TTDrive.calendarPublish(calendarPayload(current),{baseRevision:current.revision||''})
-   }else{
-    result=await TTDrive.calendarLatest(current?.revision||'',true);
-    if(!result&&current?.data&&!current.revision){
-     // Migrate a previous local-only ICS only when the cloud has no calendar.
-     const seeded={...current,mutationId:current.mutationId||crypto.randomUUID(),updatedAt:current.updatedAt||Date.parse(current.stamp)||Date.now(),account:who};
-     result=await TTDrive.calendarPublish(calendarPayload(seeded),{seedOnly:true})
+   const who=account();
+   if(!who)throw Error('Googleアカウントを確認できません');
+   publishStatus(pending()?'ICSを送信中…':'予定の最新版を確認中…');
+   let any=false,stale=false;
+   for(const slot of ['current','delta']){
+    const current=currentRecord(slot);
+    if(current?.account&&current.account!==who)throw Error('別のGoogleアカウントの予定は同期しません');
+    let result;
+    if(current?.pending&&(slot==='current'||activeCalendarDelta(record,current))){
+     result=await TTDrive.calendarPublish(calendarPayload(current),{baseRevision:current.revision||'',slot});
+    }else{
+     result=await TTDrive.calendarLatest(current?.revision||'',slot==='current',slot);
+     if(slot==='current'&&!result&&current?.data&&!current.revision){
+      const seeded={...current,mutationId:current.mutationId||crypto.randomUUID(),updatedAt:current.updatedAt||Date.parse(current.stamp)||Date.now(),account:who};
+      result=await TTDrive.calendarPublish(calendarPayload(seeded),{seedOnly:true,slot});
+     }
     }
+    if(currentRecord(slot)!==current){syncAgain=true;return}
+    if(account()!==who||!TTDrive.connected())return;
+    if(result&&!result.unchanged){
+     const next=calendarRecord(result.value,result.revision,who);
+     if(result.stale&&current?.pending)await calendarDB(current,storageKey(slot)+'-rejected');
+     if(!await saveRecord(next,current,slot)){syncAgain=true;return}
+     stale ||= !!result.stale;
+     if(current?.mutationId!==next.mutationId||current?.deleted!==next.deleted){
+      if(slot==='delta')deltaHandle=null;
+      await showRecord(record,slot==='current',slot==='current');
+     }
+    }
+    any ||= !!result;
    }
-   if(record!==current){syncAgain=true;return}
-   if(account()!==who||!TTDrive.connected())return;
-   if(result&&!result.unchanged){
-    const next=calendarRecord(result.value,result.revision,who);
-    if(result.stale&&current?.pending)await calendarDB(current,'ics-rejected');
-    if(!await saveRecord(next,current)){syncAgain=true;return}
-    const changed=current?.mutationId!==next.mutationId||current?.deleted!==next.deleted;
-    if(changed)await showRecord(next)
-    publishStatus(result.stale?'新しいクラウド予定を採用（旧端末版は端末に保管）':'ICS同期済 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}))
-   }else publishStatus(result?'ICS同期済 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'クラウドに予定表なし');
+   publishStatus(stale?'新しいクラウド予定を採用（旧端末版は端末に保管）':any?'ICS同期済 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'クラウドに予定表なし');
    lastChecked=Date.now()
-  })().catch(e=>publishStatus((record?.pending?'端末保存済・同期保留：':'予定同期エラー：')+(e.message||'再試行します'))).finally(()=>{
+  })().catch(e=>publishStatus((pending()?'端末保存済・同期保留：':'予定同期エラー：')+(e.message||'再試行します'))).finally(()=>{
    cloudJob=null;if(syncAgain){syncAgain=false;setTimeout(()=>syncCalendar(true,manual),100)}
   });
   return cloudJob
@@ -276,23 +302,31 @@ export function setup(getPage,getGeometry,button){
   }
   await syncCalendar(true,true);return true
  }
- async function loadFile(file,h=null,report=()=>{}){
+ async function loadFile(file,h=null,report=()=>{},kind='base',month=new Date(Date.now()+jst).toISOString().slice(0,7)){
   if(!file||busy||session&&!session.local){report('直接接続を切断してから選択してください');return}
+  await restore();
+  const slot=kind==='delta'?'delta':'current',baseAtStart=record;
+  if(slot==='delta'&&(!record?.data||record.deleted||!record.mutationId)){report('先に年間のベースICSを読み込んでください');return}
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc24')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc25')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
-   })
+   },{allowEmpty:slot==='delta'})
    if(id!==version||busy||session&&!session.local)return
    const v=period(getPage()?.background)
    if(v)local.view(v,false)
-   const next=makeRecord(local.data)
-   if(globalThis.indexedDB)await saveRecord(next)
+   if(slot==='delta'&&record?.mutationId!==baseAtStart.mutationId)throw Error('ベースが更新されました。差分を再選択してください');
+   if(slot==='delta'&&local.skipped)throw Error('未対応または形式不明の予定が '+local.skipped+' 件あります。予定の欠落を防ぐため差分を適用しません');
+   const meta={fileName:String(file.name||'').slice(0,255)};
+   if(slot==='delta'){meta.coverage=coverageForMonth(month);meta.baseMutationId=record.mutationId}
+   const next=makeRecord(local.data,false,slot,meta)
+   if(globalThis.indexedDB)await saveRecord(next,undefined,slot);else if(slot==='delta')deltaRecord=next;else record=next;
    if(id!==version)return
-   handle=h;loadedAt=next.stamp;session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);change()
+   if(slot==='delta')deltaHandle=h;else{handle=h;deltaHandle=null}
+   await showRecord(record,false,slot==='current');feedback.textContent='';direct.open=false;change()
    if(globalThis.indexedDB)void syncCalendar(true)
    return true
   }catch(e){if(id===version){feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'');report(feedback.textContent)}}
@@ -389,7 +423,7 @@ export function setup(getPage,getGeometry,button){
   restoreJob=(async()=>{
    if(!globalThis.indexedDB)return
    try{
-    const local=await calendarDB();
+    const local=await calendarDB();deltaRecord=await calendarDB(undefined,'ics-delta')||null;
     if(!local||record)return
     // RC23 and older stored a structured-clone snapshot only on this browser.
     record={...local,pending:local.pending===true,updatedAt:local.updatedAt||Date.parse(local.stamp)||0,deleted:!!local.deleted};
@@ -403,5 +437,5 @@ export function setup(getPage,getGeometry,button){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget,get handle(){return handle},get info(){return session?.local?loadedAt+' 読込・全'+session.local.total+'件 ／ 未対応 '+session.local.skipped+'件 '+(session.local.reasons?Object.entries(session.local.reasons):[['旧版・ICSを再選択してください',session.local.skipped]]).map(([k,v])=>k+' '+v+'件').join(' / '):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,forget,get handle(){return handle},get deltaHandle(){return deltaHandle},get baseRecord(){return record?.data&&!record.deleted?{fileName:record.fileName,stamp:record.stamp}:null},get deltaRecord(){return activeCalendarDelta(record,deltaRecord)?{fileName:deltaRecord.fileName,stamp:deltaRecord.stamp,coverage:deltaRecord.coverage}:null},get info(){return session?.local?('ベース '+(record?.data?.total||0)+'件'+(activeCalendarDelta(record,deltaRecord)?' ／ 差分 '+deltaRecord.data.total+'件':'')+(session.local.skipped?' ／ 未対応 '+session.local.skipped+'件':'')):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

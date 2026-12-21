@@ -115,9 +115,9 @@
  const engine=C.createEngine(provider);
  // ICS uses only the authenticated user's private Drive appDataFolder. Never
  // include agenda content in public code, filenames, or searchable metadata.
- function calendarHeads(){return C.heads([...meta.values()],'calendar','current')}
- async function calendarLatest(known='',force=true){
-  await refresh(force);const heads=calendarHeads().sort((a,b)=>(Number(a.appProperties.updatedAt)||0)-(Number(b.appProperties.updatedAt)||0)||(a.createdTime||'').localeCompare(b.createdTime||'')||a.id.localeCompare(b.id)),latest=heads.at(-1);
+ function calendarHeads(slot='current'){return C.heads([...meta.values()],'calendar',slot)}
+ async function calendarLatest(known='',force=true,slot='current'){
+  await refresh(force);const heads=calendarHeads(slot).sort((a,b)=>(Number(a.appProperties.updatedAt)||0)-(Number(b.appProperties.updatedAt)||0)||(a.createdTime||'').localeCompare(b.createdTime||'')||a.id.localeCompare(b.id)),latest=heads.at(-1);
   if(!latest)return null;
   if(latest.id===known)return {revision:latest.id,unchanged:true};
   return {revision:latest.id,value:(await load(latest)).value};
@@ -125,11 +125,11 @@
  let calendarWrite=Promise.resolve();
  function calendarPublish(value,options={}){
   const run=async()=>{
-   const remote=await calendarLatest('',true);
-   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc24');
+   const slot=options.slot==='delta'?'delta':'current',remote=await calendarLatest('',true,slot);
+   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc25');
    const decision=calendarPublishDecision(value,remote,options);
    if(decision!=='publish')return {...remote,stale:decision==='stale'};
-   const row=await append(C.envelope('calendar','current',value,calendarHeads()));
+   const row=await append(C.envelope('calendar',slot,value,calendarHeads(slot)));
    return {revision:row.id,value};
   };
   const result=calendarWrite.then(run,run);calendarWrite=result.catch(()=>{});return result;

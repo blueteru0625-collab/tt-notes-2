@@ -90,7 +90,7 @@ function* monthDates(e,r,first,last){
   }
  }
 }
-export function snapshot(raw){
+export function snapshot(raw,{allowEmpty=false}={}){
  const blocks=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'')
  if(!/^BEGIN:VCALENDAR/im.test(blocks)||!/^END:VCALENDAR/im.test(blocks))throw Error('予定表形式を確認してください')
  const time=clockReader(blocks)
@@ -146,7 +146,7 @@ export function snapshot(raw){
    events.set(key,{additional,seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
   }catch(err){if(err.message==='zone')reason='タイムゾーン';skipped++;reasons[reason]=(reasons[reason]||0)+1}
  }
- if(!total||skipped===total)throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
+ if((!total&&(!allowEmpty||/^BEGIN:VEVENT/im.test(blocks)))||(total>0&&skipped===total))throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
  return restoreCalendar({reasons,total,skipped,events,exceptions})
 }
 export function restoreCalendar(data){
@@ -194,9 +194,9 @@ export function restoreCalendar(data){
  }}
 }
 // Keep only calendar fields we use. In particular, discard folded attachments as they arrive.
-export async function loadSnapshot(file,progress=()=>{}){
+export async function loadSnapshot(file,progress=()=>{},options={}){
  if(!/\.ics$/i.test(file.name)||file.size>128*1024*1024)throw Error('128MB以下のICSを選択してください')
- if(!file.slice)return snapshot(await file.text())
+ if(!file.slice)return snapshot(await file.text(),options)
  const prefix=new Uint8Array(await file.slice(0,4).arrayBuffer())
  const decoder=new TextDecoder(prefix[0]===255&&prefix[1]===254?'utf-16le':prefix[0]===254&&prefix[1]===255?'utf-16be':'utf-8')
  const lines=[]
@@ -224,5 +224,5 @@ export async function loadSnapshot(file,progress=()=>{}){
   progress(Math.min(100,Math.floor((offset+chunk)*100/file.size)))
  }
  line((buf+decoder.decode()).trimEnd())
- return snapshot(lines.join('\n'))
+ return snapshot(lines.join('\n'),options)
 }
