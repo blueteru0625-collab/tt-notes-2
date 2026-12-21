@@ -84,6 +84,7 @@
   if(!job){const id=(await json(query('files/generateIds',{count:'1',space:'appDataFolder'}),{signal})).ids[0];job={id:outboxKey,fileId:id};await write('kv',job);}
   const n=value.value,props={app:'ttn2',type:value.type,key:value.key,hash:digest};
   if(value.type==='note')Object.assign(props,{updatedAt:String(n.updatedAt),deleted:String(!!n.deleted),kind:n.kind||'note'});
+  if(value.type==='calendar')props.updatedAt=String(n.updatedAt);
   const metadata={id:job.fileId,name:value.type+'-'+value.key+'.json',parents:['appDataFolder'],mimeType:'application/json',appProperties:props,description:JSON.stringify({parents:value.parents})};
   const boundary='ttn2_'+crypto.randomUUID(),blob=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(metadata),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',body,'\r\n--'+boundary+'--'],{type:'multipart/related; boundary='+boundary});
   let r;
@@ -112,7 +113,35 @@
   return groups;
  }
  const engine=C.createEngine(provider);
- async function connect(clientId){
+ // ICS uses only the authenticated user's private Drive appDataFolder. Never
+ // include agenda content in public code, filenames, or searchable metadata.
+ function calendarHeads(){return C.heads([...meta.values()],'calendar','current')}
+ async function calendarLatest(known='',force=true){
+  await refresh(force);const heads=calendarHeads().sort((a,b)=>(Number(a.appProperties.updatedAt)||0)-(Number(b.appProperties.updatedAt)||0)||(a.createdTime||'').localeCompare(b.createdTime||'')||a.id.localeCompare(b.id)),latest=heads.at(-1);
+  if(!latest)return null;
+  if(latest.id===known)return {revision:latest.id,unchanged:true};
+  return {revision:latest.id,value:(await load(latest)).value};
+ }
+ let calendarWrite=Promise.resolve();
+ function calendarPublish(value,options={}){
+  const run=async()=>{
+   const remote=await calendarLatest('',true);
+   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc24');
+   const decision=calendarPublishDecision(value,remote,options);
+   if(decision!=='publish')return {...remote,stale:decision==='stale'};
+   const row=await append(C.envelope('calendar','current',value,calendarHeads()));
+   return {revision:row.id,value};
+  };
+  const result=calendarWrite.then(run,run);calendarWrite=result.catch(()=>{});return result;
+ }
+ async function plannerNote(id){
+  await refresh(true);const result=await engine.read('note',id);
+  return result?{value:result.value,revision:result.revision}:null;
+ }
+
+ let connecting=null;
+ function connect(clientId){if(connecting)return connecting;const job=connectOnce(clientId);connecting=job;job.finally(()=>{if(connecting===job)connecting=null}).catch(()=>{});return job;}
+ async function connectOnce(clientId){
   if(!/^[0-9]+-[\w-]+\.apps\.googleusercontent\.com$/.test(clientId))throw Error('Google OAuthのウェブアプリ用クライアントIDを入力してください');
   if(!window.google?.accounts?.oauth2)throw Error('Google認証を読み込み中です。通信を確認してもう一度接続してください');
   const pinned=S.getItem('drive_bound_client');if(pinned&&pinned!==clientId)throw Error('この保存領域は別のOAuthプロジェクトに接続済みです。既存のクライアントIDを使用してください');
@@ -238,7 +267,7 @@
    const row=meta.get(revision);
    if(row?.appProperties?.key!==id||row.appProperties.type!=='note')return;
    return (await load(row)).value;
-  },invalidate(){lastRefresh=0;},connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,
+  },invalidate(){lastRefresh=0;},connect,disconnect,connected,refresh,asset,rawFetch,sharedKeys,settingsSync,calendarLatest,calendarPublish,plannerNote,
   expiry:()=>expires, state:()=>({connected:connected(),assetCount:new Set([...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==="asset").map(r=>r.appProperties.key)).size,account,clientId:S.getItem('drive_client')||'',error,settingsReceived:S.getItem('drive_settings_received')==='1',conflicts:[...noteGroups()].filter(([id,rows])=>C.heads(rows,'note',id).length>1).map(([id])=>id)}),
   async conflicts(){await refresh(true);const items=[];for(const id of this.state().conflicts){const h=C.heads([...meta.values()],'note',id);items.push({id,versions:await Promise.all(h.map(async row=>({id:row.id,date:row.createdTime,note:(await load(row)).value})))});}return items;},
   async keepBoth(id){await engine.keepBoth(id);await refresh(true);window.dispatchEvent(new Event('suminote-network'));},

@@ -209,6 +209,7 @@
     host.append(a);a.focus()
   }
   function bindDiary(a,note,page,j){
+    a.dataset.noteId=note.id
     const id='tt-day-'+j,bg=page.background,lines=j<5?4:2,top=j<5?140+j*152:900+(j-5)*90
     const ctx=document.createElement('canvas').getContext('2d'),size=20*bg.w/1600,width=650*bg.w/1600
     ctx.font=size+'px sans-serif'
@@ -235,15 +236,99 @@
     a.oncompositionend=()=>commit()
     return commit
   }
+  const plannerWrites=new Map()
+  const plannerId=name=>'planner-'+name.replace(/\.png$/,'')
+  function findPlannerPaper(name){
+    for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder'){
+      const p=n.pages?.find(p=>p.background?.asset?.name===name)
+      if(p)return [n,p]
+    }
+  }
+  async function ensurePlannerPaper(spec){
+    const found=findPlannerPaper(spec.name);if(found)return found
+    if(plannerWrites.has(spec.name))return plannerWrites.get(spec.name)
+    const job=(async()=>{
+      await flushChanges()
+      const existing=findPlannerPaper(spec.name);if(existing)return existing
+      const id=plannerId(spec.name),drive=window.TTDrive
+      if(drive?.connected()&&!notes.has(id)){
+        // Load the exact period before creating it, so another device's
+        // annotations can be edited in place even when bulk sync is still running.
+        try{
+          const remote=await drive.plannerNote(id)
+          if(remote&&!notes.has(id)){
+            const incoming=normalizeNote(remote.value)
+            if(incoming){
+              await dbWriteMany([incoming]);notes.set(id,incoming);
+              versions[id]=remote.revision;synced[id]=signature(incoming);syncedContent[id]=contentSignature(incoming);rememberSyncBase(incoming);storeSyncProgress();
+              if(!incoming.deleted){const existing=findPlannerPaper(spec.name);if(existing)return existing;throw Error('既存の手帳が見つかりました。同期して開き直してください')}
+            }
+          }
+        }catch(e){if(notes.has(id)&&!notes.get(id).deleted)throw e;console.warn('手帳の最新版確認を保留しました',e.message)}
+      }
+      const latestBeforeCreate=findPlannerPaper(spec.name);if(latestBeforeCreate)return latestBeforeCreate
+      if(notes.has(id)&&!notes.get(id).deleted)throw Error('保存済みの手帳をメモ一覧から確認してください')
+      const n=newNote(spec.title),wide=spec.width>spec.height
+      n.id=id;
+      const asset=await M.storeFile(await spec.blob(),spec.name,'background',n.id)
+      try{
+        const latest=findPlannerPaper(spec.name);if(latest){await M.discardCalendarFile(asset.id);return latest}
+        const width=wide?297:210,height=width*spec.height/spec.width
+        const canvas=C.settings({orientation:wide?'landscape':'portrait',paperWidthMm:width,paperHeightMm:height,lines:'none'})
+        const {w,h}=C.geometry(canvas)
+        const p={id:id+'-page',canvas,listPageBreakBefore:'hard',texts:[],objects:[],strokes:[],background:{asset,sourceAsset:null,text:'',x:0,y:0,w,h}}
+        n.pages=[p];n.lastMode='ink';n.attachments=[asset]
+        // Never bake imported ICS subjects into the synchronized note's background.
+        await dbWriteMany([n]);notes.set(n.id,n);saveInputMode(n,'pen')
+        pendingSyncIds.add(n.id);noteEditedHere(n);requestSync(1500)
+        return [n,p]
+      }catch(e){if(!notes.has(n.id))await M.discardCalendarFile(asset.id).catch(()=>{});throw e}
+    })()
+    plannerWrites.set(spec.name,job)
+    try{return await job}finally{plannerWrites.delete(spec.name)}
+  }
+  async function ensureWeeklyPaper(monday){
+    const name='W9-'+monday+'.png',found=findPlannerPaper(name)||findPlannerPaper('W8-'+monday+'.png');if(found)return found
+    const {draw,range}=await import('./calendar.mjs?v=rc24'),canvas=document.createElement('canvas')
+    draw(canvas,'W8',range('W8',monday,1)[0],false)
+    return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
+  }
+  const plannerBridge={
+    find:findPlannerPaper,ensure:ensurePlannerPaper,drawStroke,image:a=>M.image(a),syncNow(){manualSync=true;requestSync(0)},
+    async persist(n,p){
+      if(notes.get(n.id)!==n||n.deleted||!n.pages.includes(p))throw Error('メモが更新されました。手帳を開き直してください')
+      scheduleSave(n);await flushChanges();noteEditedHere(n);requestSync(1500);if(n.id===activeId)renderPage()
+    },
+    async addImage(n,p,file,g){
+      if(!file.type.startsWith('image/'))throw Error('画像ファイルを選択してください')
+      if(n.attachments.length>=1000)throw Error('添付上限です')
+      const asset=await M.storeFile(file,file.name,'background',n.id)
+      try{
+        const image=await M.image(asset)
+        const scale=Math.min(g.w*.32/image.naturalWidth,g.h*.32/image.naturalHeight)
+        const w=Math.max(20,image.naturalWidth*scale),h=Math.max(20,image.naturalHeight*scale)
+        const object={id:uid(),asset,x:g.x+g.w*.5-w/2,y:g.y+g.h*.5-h/2,w,h}
+        if(notes.get(n.id)!==n||!n.pages.includes(p)||n.deleted)throw Error('メモが更新されました。再選択してください')
+        n.attachments.push(asset);p.objects.push(object);return object
+      }catch(e){await M.discardCalendarFile(asset.id).catch(()=>{});throw e}
+    }
+  }
   async function openPlannerUI(action){
     try{
       if(current())finishSheetText(true)
-      const mod=await import('./outlook.mjs?v=rc23')
+      const drive=window.TTDrive,storage=window.TTStorage;
+      // Opening the planner is a user gesture; respect sign-out/local-only.
+      if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
+        void drive.connect(drive.state().clientId).catch(()=>{})
+      }
+      const mod=await import('./outlook.mjs?v=rc24')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
-      const {openPlanner}=await import('./planner.mjs?v=rc23')
+      void outlookView.syncCalendar(true);requestSync(0)
+      const {openPlanner}=await import('./planner.mjs?v=rc24')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
+      if(document.getElementById('tt-planner'))return
       await openPlanner(outlookView,async(t,raw,name)=>{
         try{
           for(const n of notes.values()){
@@ -268,7 +353,7 @@
           if(creating||e.isComposing||!a.value)return
           creating=true;a.dataset.pending='1'
           try{
-            if(!find())await (openPlannerUI.pending??=calendarDialog(true,{t:'W8',raw:monday,silent:true}))
+            if(!find())await ensureWeeklyPaper(monday)
             const pair=find()
             if(!pair){a.setCustomValidity('用紙を作成できません。入力をコピーしてください');a.reportValidity();return}
             const draft=a.value
@@ -276,10 +361,10 @@
             const commit=bindDiary(a,...pair,j)
             if(a.value){a.value=draft;a.setCustomValidity('別の書き込みがあります。入力をコピーしてください');a.reportValidity();return}
             a.value=draft;commit()
-          }finally{delete a.dataset.pending;creating=false;openPlannerUI.pending=null}
+          }catch(e){a.setCustomValidity('保存できません：'+e.message);a.reportValidity()}finally{delete a.dataset.pending;creating=false}
         }
         a.oncompositionend=()=>a.oninput({isComposing:false})
-      })
+      },plannerBridge)
     }catch(e){console.error(e);toast('カレンダーを開けません。アプリを更新してください')}
   }
   async function calendarDialog(fresh,auto=null){
@@ -287,7 +372,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc23')
+      const {openCalendar}=await import('./calendar.mjs?v=rc24')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -1132,7 +1217,9 @@
   }
   function editingSyncTarget(id){
     const focused=document.activeElement;
-    return window.notesVoice?.active()===id||id===activeId&&(sheetEditing||(window.TTRowEdit?.active()||window.TTTextSelection?.active())||focused?.closest?.('#list-input-panel')||focused?.classList?.contains('recognition-edit')||[$('note-text'),$('note-title'),$('ocr-text')].includes(focused));
+    const planner=document.querySelector('#tt-planner[open]');
+    const editingPlanner=planner&&(planner.dataset.plannerNote===id&&(planner.dataset.editPending||planner.dataset.editActive)||focused?.closest?.('#tt-planner')&&focused?.dataset.noteId===id);
+    return editingPlanner||window.notesVoice?.active()===id||id===activeId&&(sheetEditing||(window.TTRowEdit?.active()||window.TTTextSelection?.active())||focused?.closest?.('#list-input-panel')||focused?.classList?.contains('recognition-edit')||[$('note-text'),$('note-title'),$('ocr-text')].includes(focused));
   }
   async function acceptSyncedNote(next,previous,paused){
     const id=next.id,stamp=previous?.updatedAt;
@@ -1142,6 +1229,7 @@
     if(paused()||dirtyNotes.has(id)||editingSyncTarget(id)||notes.get(id)!==previous||previous?.updatedAt!==stamp){const live=notes.get(id);if(live)await dbWriteMany([live]);return false;}
     if(id===activeId)restoreView(next);
     notes.set(id,next);
+    if(document.getElementById('tt-planner')&&next.pages?.some(p=>/^[WMTD][0-9]-\d{4}-\d\d-\d\d/.test(p.background?.asset?.name||'')))window.dispatchEvent(new CustomEvent('tt-planner-notes'));
     if(id===activeId&&!next.deleted&&!startIsOpen()){
       $('note-title').value=next.title;
       $('note-text').value=next.body;
@@ -2932,7 +3020,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc23')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc24')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3070,7 +3158,7 @@
     window.visualViewport?.addEventListener('resize',()=>{if(!sheetEditing)return;requestAnimationFrame(()=>{const area=$('sheet-text-editor')?.querySelector('textarea,.body-rich');if(!area||document.activeElement!==area)return;const r=area.getBoundingClientRect(),v=window.visualViewport,bottom=v.offsetTop+v.height-32;if(r.top>bottom-64)$('editor').scrollTop+=r.top-(bottom-64);});});
     window.addEventListener('resize',resizeForViewport,{passive:true});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')requestSync(500);else flushChanges().then(()=>requestSync(0)).catch(console.error)});window.addEventListener('pagehide',()=>{flushChanges().catch(console.error)});window.addEventListener('focus',()=>requestSync(500));
     if('ResizeObserver'in window){const paperObserver=new ResizeObserver(resizeForViewport);paperObserver.observe($('paper'));paperObserver.observe($('editor'));}
-    setInterval(()=>{if(autoSync&&navigator.onLine&&!document.hidden&&window.TTDrive?.connected())syncCloud()},30000);window.addEventListener('online',()=>requestSync(800));
+    setInterval(()=>{if(autoSync&&navigator.onLine&&!document.hidden&&window.TTDrive?.connected()&&document.getElementById('tt-planner')?.open)requestSync(0)},10000);setInterval(()=>{if(autoSync&&navigator.onLine&&!document.hidden&&window.TTDrive?.connected())syncCloud()},30000);window.addEventListener('online',()=>requestSync(800));
   }
   async function openLaunchShortcut(){
     const url=new URL(location.href),action=url.searchParams.get('launch');
@@ -3632,6 +3720,9 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
+    void import('./outlook.mjs?v=rc24').then(mod=>{
+      if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
+    }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);
     window.addEventListener('suminote-network',()=>{if(window.SumiOffline?.localOnly)syncAbort?.abort();requestSync(10);});
 

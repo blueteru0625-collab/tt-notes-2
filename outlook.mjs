@@ -1,3 +1,4 @@
+import {calendarPayload,calendarRecord} from './calendar-sync.mjs?v=rc24'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -27,12 +28,12 @@ async function msLogin(client_id,tenant){
 }
 const day=86400000,jst=9*3600000,iso=n=>new Date(n).toISOString().slice(0,10)
 export function period(bg){
- const m=/^(W[1-689]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)\.png$/.exec(bg?.asset?.name)
+ const m=/^(W[1-689]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)(?:-((?:work|nomemo|spread)(?:-[a-z0-9-]+)?))?\.png$/.exec(bg?.asset?.name)
  if(!m)return null
  const t=m[1]==='W9'?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
  if(!Number.isFinite(+d)||iso(d)!==m[2])return null
  const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
- return {t,legacy:m[1]==='W8',days,first:+d-jst,offset:(d.getUTCDay()+6)%7}
+ const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),noMemo=variant.split('-').includes('nomemo')||t==='D1'&&spread;return {t,legacy:m[1]==='W8',days:work?5:days,work,spread,noMemo,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
 }
 export async function read(view,token,titles,signal){
  const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
@@ -167,14 +168,14 @@ export function paint(ctx,v,items,hits=[]){
   else for(let k=0;k<2;k++)stack(150,wideY+k*h/2+2,t==='W5'?300:600,j<5?3:2,list.filter(e=>Number(e.a>=720)===k))
  }
 }
-function calendarDB(value){
+function calendarDB(value,recordKey='ics'){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('ttnotes2-calendar-v1',1)
   req.onupgradeneeded=()=>req.result.createObjectStore('local')
   req.onerror=()=>reject(req.error)
   req.onsuccess=()=>{
    const db=req.result,tx=db.transaction('local',value===undefined?'readonly':'readwrite'),store=tx.objectStore('local')
-   const op=value===undefined?store.get('ics'):value===null?store.delete('ics'):store.put(value,'ics')
+   const op=value===undefined?store.get(recordKey):value===null?store.delete(recordKey):store.put(value,recordKey)
    tx.oncomplete=()=>{db.close();resolve(op.result)}
    tx.onabort=()=>{db.close();reject(tx.error)}
   }
@@ -184,7 +185,7 @@ export function setup(getPage,getGeometry,button){
  const dlg=document.createElement('dialog')
  dlg.style.cssText='width:min(500px,94vw);max-height:90dvh;overflow:auto;padding:18px;border:1px solid #bed2df;border-radius:12px;color:#203a54'
  dlg.innerHTML=`<div style="display:grid;gap:10px"><div class="dialog-head"><h2>Outlook 予定表</h2><button type="button" aria-label="閉じる">×</button></div>
- <small>社内で利用が許可された予定表のみ使用してください。選択中のカレンダー用紙に日本時間で表示します。予定はメモ・Drive・PDFには保存しません。手書きや入力した内容は通常どおり同期されます。</small>
+ <small>社内で利用が許可された予定表のみ使用してください。選択中のカレンダー用紙に日本時間で表示します。ICSの予定は端末と同じGoogleアカウントの非公開Driveアプリ領域に同期します。Microsoft 365直接接続の情報は同期しません。手書きや入力した内容は通常どおり同期されます。</small>
  <label>ディレクトリ（テナント）ID<input style="width:100%" autocomplete="off"></label>
  <label>アプリケーション（クライアント）ID<input style="width:100%" autocomplete="off"></label>
  <label><input type="checkbox"> 件名を表示する（ICSの非公開予定を含む）</label>
@@ -195,7 +196,7 @@ export function setup(getPage,getGeometry,button){
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
  const picker=document.createElement('div')
- picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含めこのブラウザに保存。再選択で全件置換。日本時間・UTC、単発・日・週・月・年の繰り返しに対応。自動更新なし。</small>`
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含む最新版を端末とDriveの非公開アプリ領域に保存し、接続済み端末へ同期します。再選択で全件置換。</small>`
  const input=picker.querySelector('input')
  const direct=document.createElement('details')
  direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
@@ -203,12 +204,84 @@ export function setup(getPage,getGeometry,button){
  direct.append(tenant.parentElement,client.parentElement,login)
  const feedback=document.createElement('small');picker.append(feedback)
  let version=0,handle=null,loadedAt=""
+ let record=null,restoreJob=null,cloudJob=null,writeQueue=Promise.resolve(),syncAgain=false,cloudStatus='予定表未確認',lastChecked=0;
+ const publishStatus=msg=>{cloudStatus=msg;window.dispatchEvent(new CustomEvent('tt-calendar-status'))};
+ const change=()=>window.dispatchEvent(new CustomEvent('tt-calendar-change'));
+ const account=()=>globalThis.TTStorage?.getItem('drive_account')||globalThis.TTDrive?.state()?.account||'';
+ function saveRecord(next,expected=undefined){
+  const operation=async()=>{
+   if(expected!==undefined&&record!==expected)return false
+   await calendarDB(next);record=next;return true
+  };
+  const result=writeQueue.then(operation,operation);writeQueue=result.catch(()=>{});return result;
+ }
+ async function showRecord(next,resetHandle=true){
+  if(session&&!session.local)return
+  const {restoreCalendar}=await import('./ics.mjs?v=rc24')
+  if(record!==next)return
+  if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
+  else{session={local:restoreCalendar(next.data),until:Infinity};enabled=true;loadedAt=next.stamp;titles.checked=!!next.titles;key='';render(true)}
+  if(resetHandle)handle=null;
+  change()
+ }
+ function makeRecord(data,deleted=false){
+  const updatedAt=Math.max(Date.now(),(record?.updatedAt||0)+1)
+  return {data,deleted,updatedAt,stamp:new Date(updatedAt).toLocaleString('ja-JP'),titles:titles.checked,revision:record?.revision||'',mutationId:crypto.randomUUID(),account:account(),pending:true};
+ }
+ async function syncCalendar(force=false,manual=false){
+  await restore()
+  if(window.SumiOffline?.localOnly||!navigator.onLine){publishStatus(record?.pending?'端末保存済・送信待ち':'オフライン・端末の予定を表示');return}
+  if(!manual&&globalThis.TTStorage?.getItem('tt_auto_sync')==='false'){publishStatus('自動同期OFF');return}
+  if(!globalThis.TTDrive?.connected()){publishStatus(record?.pending?'端末保存済・Drive接続待ち':'Driveへの接続が必要');return}
+  if(cloudJob){if(force)syncAgain=true;return cloudJob}
+  if(!force&&Date.now()-lastChecked<8000)return
+  cloudJob=(async()=>{
+   const current=record,who=account();
+   if(!who)throw Error('Googleアカウントを確認できません')
+   if(current?.account&&current.account!==who)throw Error('別のGoogleアカウントの予定は同期しません')
+   publishStatus(current?.pending?'ICSを送信中…':'予定の最新版を確認中…')
+   let result;
+   if(current?.pending){
+    result=await TTDrive.calendarPublish(calendarPayload(current),{baseRevision:current.revision||''})
+   }else{
+    result=await TTDrive.calendarLatest(current?.revision||'',true);
+    if(!result&&current?.data&&!current.revision){
+     // Migrate a previous local-only ICS only when the cloud has no calendar.
+     const seeded={...current,mutationId:current.mutationId||crypto.randomUUID(),updatedAt:current.updatedAt||Date.parse(current.stamp)||Date.now(),account:who};
+     result=await TTDrive.calendarPublish(calendarPayload(seeded),{seedOnly:true})
+    }
+   }
+   if(record!==current){syncAgain=true;return}
+   if(account()!==who||!TTDrive.connected())return;
+   if(result&&!result.unchanged){
+    const next=calendarRecord(result.value,result.revision,who);
+    if(result.stale&&current?.pending)await calendarDB(current,'ics-rejected');
+    if(!await saveRecord(next,current)){syncAgain=true;return}
+    const changed=current?.mutationId!==next.mutationId||current?.deleted!==next.deleted;
+    if(changed)await showRecord(next)
+    publishStatus(result.stale?'新しいクラウド予定を採用（旧端末版は端末に保管）':'ICS同期済 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}))
+   }else publishStatus(result?'ICS同期済 '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'クラウドに予定表なし');
+   lastChecked=Date.now()
+  })().catch(e=>publishStatus((record?.pending?'端末保存済・同期保留：':'予定同期エラー：')+(e.message||'再試行します'))).finally(()=>{
+   cloudJob=null;if(syncAgain){syncAgain=false;setTimeout(()=>syncCalendar(true,manual),100)}
+  });
+  return cloudJob
+ }
+ async function connectCalendar(){
+  const drive=globalThis.TTDrive;
+  if(!drive?.connected()){
+   const id=drive?.state()?.clientId;
+   if(!id){publishStatus('メモ一覧のDrive設定でGoogle接続を設定してください');return false}
+   try{publishStatus('Google認証中…');await drive.connect(id)}catch(e){publishStatus(e.message);return false}
+  }
+  await syncCalendar(true,true);return true
+ }
  async function loadFile(file,h=null,report=()=>{}){
   if(!file||busy||session&&!session.local){report('直接接続を切断してから選択してください');return}
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc23')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc24')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -216,10 +289,12 @@ export function setup(getPage,getGeometry,button){
    if(id!==version||busy||session&&!session.local)return
    const v=period(getPage()?.background)
    if(v)local.view(v,false)
-   const stamp=new Date().toLocaleString('ja-JP')
-   if(globalThis.indexedDB)await calendarDB({data:local.data,stamp,titles:titles.checked})
+   const next=makeRecord(local.data)
+   if(globalThis.indexedDB)await saveRecord(next)
    if(id!==version)return
-   handle=h;loadedAt=stamp;session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);return true
+   handle=h;loadedAt=next.stamp;session={local,until:Infinity};enabled=true;feedback.textContent='';direct.open=false;render(true);change()
+   if(globalThis.indexedDB)void syncCalendar(true)
+   return true
   }catch(e){if(id===version){feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'');report(feedback.textContent)}}
  }
  input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
@@ -248,7 +323,7 @@ export function setup(getPage,getGeometry,button){
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
   if(!enabled||!v||!items.length||document.hidden)return
-  const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=/W[4568]/.test(v.t)?1600:800
+  const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=/W[4568]/.test(v.t)||v.spread?1600:800
   layer.width=Math.min(3200,document.getElementById('ink-canvas').width);layer.height=Math.min(3200,document.getElementById('ink-canvas').height)
   const ctx=layer.getContext('2d'),x=layer.width*g.zoom/g.w,y=layer.height*g.zoom/g.h
   ctx.setTransform(x*bg.w/w,0,0,y*bg.h/1120,x*(bg.x-g.x),y*(bg.y-g.y));hits.length=0;paint(ctx,v,items,hits)
@@ -292,27 +367,39 @@ export function setup(getPage,getGeometry,button){
  refresh.onclick=()=>session?.local?input.click():render(true);disconnect.onclick=()=>session?.local?forget():stop()
  close.onclick=()=>dlg.close();dlg.onclose=()=>rows.replaceChildren()
  const open=()=>{dlg.showModal();update(status.textContent)}
- document.addEventListener('visibilitychange',()=>render(true))
- window.addEventListener('online',()=>render(true));window.addEventListener('offline',()=>render(true))
+ document.addEventListener('visibilitychange',()=>{render(true);if(!document.hidden)void syncCalendar(true)})
+ window.addEventListener('online',()=>{render(true);void syncCalendar(true)});window.addEventListener('offline',()=>{render(true);publishStatus('オフライン・端末の予定を表示')})
+ window.addEventListener('pageshow',()=>void syncCalendar(true))
+ window.addEventListener('focus',()=>void syncCalendar(false))
+ window.addEventListener('suminote-network',()=>void syncCalendar(true))
+ window.addEventListener('tt-manual-sync',()=>void syncCalendar(true,true))
  window.addEventListener('pagehide',()=>{if(!session?.local)stop()})
  setInterval(()=>{if(enabled&&!session?.local&&!document.hidden)render(true)},300000)
+ setInterval(()=>{if(!document.hidden&&(!session||session.local))void syncCalendar(false)},10000)
  update('ICSはMicrosoftへの接続不要です。')
  async function forget(){
   if(!globalThis.indexedDB){stop();return}
-  if(!confirm('このブラウザに保存した予定を消去しますか？ 手帳のメモは残ります。'))return
-  try{await calendarDB(null);stop('予定を消去しました')}catch{alert('消去できませんでした')}
+  if(!confirm('同期する全端末の現在の予定表を消去しますか？ 手書き・文字メモとDriveの更新履歴は残ります。'))return
+  try{
+   const next=makeRecord(null,true);await saveRecord(next);stop('予定を消去しました');change();void syncCalendar(true)
+  }catch{alert('消去できませんでした')}
  }
  async function restore(){
-  if(session||!globalThis.indexedDB)return
-  try{
-   const record=await calendarDB()
-   if(!record)return
-   const {restoreCalendar}=await import('./ics.mjs?v=rc23')
-   if(session||busy)return
-   session={local:restoreCalendar(record.data),until:Infinity};enabled=true;loadedAt=record.stamp;titles.checked=record.titles;render(true)
-  }catch{alert('端末の予定を復元できません。ICSを再選択してください')}
+  if(restoreJob)return restoreJob;
+  restoreJob=(async()=>{
+   if(!globalThis.indexedDB)return
+   try{
+    const local=await calendarDB();
+    if(!local||record)return
+    // RC23 and older stored a structured-clone snapshot only on this browser.
+    record={...local,pending:local.pending===true,updatedAt:local.updatedAt||Date.parse(local.stamp)||0,deleted:!!local.deleted};
+    if(!session&&!busy)await showRecord(record,false)
+   }catch{publishStatus('端末の予定を復元できません。ICSを再選択してください')}
+  })();
+  return restoreJob
  }
- return {restore,hit(x,y){
+ void restore().then(()=>syncCalendar(true))
+ return {restore,syncCalendar,connectCalendar,get cloudStatus(){return cloudStatus},hit(x,y){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null

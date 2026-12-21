@@ -1,11 +1,14 @@
-import {draw,range} from './calendar.mjs?v=rc23'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc23'
+import {draw,range} from './calendar.mjs?v=rc24'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc24'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc24'
+import {chooseDriveICS} from './planner-drive.mjs?v=rc24'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
-export function openPlanner(api,write,initial,saved,action,bind){
+export function openPlanner(api,write,initial,saved,action,bind,bridge){
  if(initial){t=initial.t;raw=iso(new Date(initial.first+32400000))}
  let noMemo=false,weekdays=false
  try{noMemo=globalThis.TTStorage?.getItem('tt_view_memo')==='off';weekdays=globalThis.TTStorage?.getItem('tt_view_days')==='5'}catch{}
+ if(initial?.variant){noMemo=initial.variant.includes('nomemo')||!initial.spread&&!['W8'].includes(initial.t);weekdays=!!initial.work;if(initial.selected)raw=initial.selected}
  const d=document.createElement('dialog')
  d.id='tt-planner'
  d.innerHTML=`<style>
@@ -42,6 +45,14 @@ export function openPlanner(api,write,initial,saved,action,bind){
  #tt-planner #period{display:none}#tt-planner .scroll{scrollbar-gutter:auto}
  #tt-planner .pack{gap:3px}#tt-planner footer{justify-content:space-between}}
  @media(max-width:520px){#tt-planner header strong{display:none}#tt-planner .group{order:3}#tt-planner #write{max-width:112px;overflow:hidden;text-overflow:ellipsis}}
+ #tt-planner .planner-ink{position:absolute;inset:0;width:100%;height:100%;z-index:2}
+ #tt-planner #ruled{position:absolute;inset:0;pointer-events:none;z-index:3}
+ #tt-planner #ruled textarea{pointer-events:auto}
+ #tt-planner .planner-marking #ruled textarea{pointer-events:none}
+ #tt-planner #edit-tools{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:4px 10px;background:white;border-bottom:1px solid #cbd9e2}
+ #tt-planner #edit-tools input[type=color]{width:32px;height:30px;padding:2px;border:1px solid #c9d8e3;border-radius:5px;background:white}
+ #tt-planner #edit-status{font-size:12px;min-width:0;flex:1;overflow-wrap:anywhere;color:#49677d}
+ #tt-planner #edit-tools button,#tt-planner #edit-tools select{min-height:30px;padding:3px 7px}
  #tt-planner textarea{box-sizing:border-box;resize:none;background:transparent;color:#213a55;border:0;padding:0;font-family:sans-serif}
  #tt-planner textarea:focus{outline:1px solid #6796b2;background:#fffbed99}
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
@@ -50,16 +61,40 @@ export function openPlanner(api,write,initial,saved,action,bind){
  <div class="group"><button data-t="M1">月</button><button data-t="W8">週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></div>
  <div class="pack"><select id="memoMode" aria-label="メモ表示"><option value="on">見開き</option><option value="off">メモなし</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">稼働日（月〜金）</option></select></div>
  <div class="pack" style="margin-left:auto"><button id="list">予定一覧</button><button id="ics">ICS ▾</button><button id="write" class="active">手書き</button><button id="close">戻る</button></div>
- <div id="options" hidden><button id="pick">ICSを選択</button><input type="file" accept=".ics" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output>
- <small>許可されたICSをドロップ可（128MBまで）。ICSの詳細はこのブラウザに保存。再取込で入替。日別メモは週間用紙と同期します。</small></div></header>
+ <div id="options" hidden><button id="pick">ファイルからICSを選択</button><button id="drive-ics">Google Driveから選択</button><input id="ics-file" type="file" accept=".ics,text/calendar" hidden><button id="again">前回のファイルを更新</button><button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output>
+ <small>Google Driveは読み取り認証が必要です。ファイルアプリで「場所」を開いてDriveを選ぶこともできます。許可されたICSをドロップ可（128MBまで）。ICSは端末と非公開Driveに保存し、全端末で最新版を共有します。再取込で入替。日別メモは週間用紙と同期します。</small></div></header>
+ <div id="edit-tools" aria-label="手帳の入力ツール">
+ <button data-mode="browse" title="予定の詳細・スクロール">閲覧</button><button data-mode="pen">ペン</button><button data-mode="marker">マーカー</button><button data-mode="erase">消しゴム</button><button data-mode="text">文字</button>
+ <input type="color" value="#213a55" aria-label="入力色"><select id="pen-size" aria-label="線の太さ"><option value="2">細</option><option value="4" selected>標準</option><option value="8">太</option></select>
+ <select id="object-kind" aria-label="オブジェクト挿入"><option value="">オブジェクト ▾</option><option value="rect">四角</option><option value="ellipse">楕円</option><option value="line">直線</option><option value="arrow">矢印</option><option value="image">画像</option></select><input id="planner-image" type="file" accept="image/*" hidden>
+ <button id="planner-undo" aria-label="元に戻す">↶</button><span id="edit-status" role="status"></span></div>
  <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
- <footer><span id="period"></span><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ <footer><span id="period"></span><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
- const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('[type=file]'),titles=q('[type=checkbox]')
- let pair,name,busy=false,hits=[]
+ const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('[type=checkbox]')
+ let pair,name,busy=false,hits=[],spec
  titles.checked=api.titles
  const spread=q('.spread'),ruled=q('#ruled')
+ const editor=attachPlannerEditor(d,spread,c,ruled,bridge)
+ const cloudButton=q('#cloud-sync');
+ function cloudStatus(){
+  const message=api.cloudStatus||'予定同期を確認';cloudButton.title=message;
+  cloudButton.textContent=message.startsWith('ICS同期済')?'ICS同期済':message.includes('送信中')||message.includes('確認中')?'ICS同期中':message.includes('接続')||message.includes('認証')?'Drive接続':message.includes('オフライン')?'オフライン':'ICS同期';
+  if(!busy&&opts&&!opts.hidden)report([api.info,message].filter(Boolean).join(' ／ '));
+ }
+ cloudButton.onclick=async()=>{if(!editor.active()&&valid()){await api.connectCalendar?.();bridge.syncNow?.();cloudStatus()}};
+ let refreshTimer;
+ function refreshFromCloud(){
+  clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{
+   if(!d.open)return
+   if(busy||editor.active()||d.querySelector('[data-pending],textarea:invalid')||d.contains(document.activeElement)&&document.activeElement?.tagName==='TEXTAREA'){refreshFromCloud();return}
+   titles.checked=api.titles;show();cloudStatus()
+  },180);
+ }
+ window.addEventListener('tt-calendar-status',cloudStatus);
+ window.addEventListener('tt-calendar-change',refreshFromCloud);
+ window.addEventListener('tt-planner-notes',refreshFromCloud);
  function scale(){
   const u=spread.clientWidth/1600
   for(const a of ruled.children){a.style.fontSize=20*u+'px';a.style.lineHeight=32*u+'px'}
@@ -106,8 +141,8 @@ export function openPlanner(api,write,initial,saved,action,bind){
   if(!valid()){font.value=String(eventScale());return}
   setEventScale(Number(font.value));agendaSize();show();api.render(true)
  }
- function valid(){if(d.querySelector('[data-pending]'))return false;const bad=d.querySelector('textarea:invalid');if(bad){bad.focus();bad.reportValidity();return false}return true}
- d.addEventListener('click',e=>{if(!e.target.closest('textarea')&&!valid()){e.preventDefault();e.stopImmediatePropagation()}},true)
+ function valid(){if(d.dataset.editPending||d.querySelector('[data-pending]'))return false;const bad=d.querySelector('textarea:invalid');if(bad){bad.focus();bad.reportValidity();return false}return true}
+ d.addEventListener('click',e=>{if(!e.target.closest('textarea')&&(!valid()||editor.active()||busy)){e.preventDefault();e.stopImmediatePropagation()}},true)
  const report=s=>status.textContent=s
  const memoMode=q('#memoMode'),weekMode=q('#weekMode')
  memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7'
@@ -125,9 +160,10 @@ export function openPlanner(api,write,initial,saved,action,bind){
   for(const b of d.querySelectorAll('[data-t]'))b.classList.toggle('active',b.dataset.t===t)
   pair=range(t,raw,1)[0];name=(t==='W8'?'W9':t)+'-'+iso(pair[0])+'.png'
   if(work){pair[1]=new Date(+pair[0]+4*86400000);if(raw>iso(pair[1]))date.value=raw=iso(pair[0])}
-  const old=name.replace(/^W9-/,'W8-')
-  if(!saved.has(name)&&old!==name&&saved.has(old))q('#write').textContent='旧用紙を開く'
-  else q('#write').textContent=saved.has(name)?'手書き用紙を開く':'手書き用紙を作成'
+  const extra=!noMemo&&['W1','T1','D1','M1'].includes(t)
+  const suffix=[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?raw:''].filter(Boolean).join('-')
+  if(suffix)name=name.replace(/\.png$/,'-'+suffix+'.png')
+  q('#write').textContent='メモ編集'
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
   q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
   ruled.replaceChildren();spread.classList.toggle('portrait',!/^W[4568]$/.test(t))
@@ -139,7 +175,6 @@ export function openPlanner(api,write,initial,saved,action,bind){
   }
   scale()
   hits=[];draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1'})
-  const extra=!noMemo&&['W1','T1','D1','M1'].includes(t)
   if(extra){
    const copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0)
    c.width=3200
@@ -161,9 +196,12 @@ export function openPlanner(api,write,initial,saved,action,bind){
     ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j)
    }
   }
+  const template=document.createElement('canvas');template.width=c.width;template.height=c.height;template.getContext('2d').drawImage(c,0,0)
+  spec={name,width:c.width,height:c.height,title:'手帳 '+iso(pair[0])+' '+({'W8':'週','W1':'週間時間割','M1':'月','T1':'3日','D1':'1日'}[t]||t)+(suffix?' '+suffix:''),blob:()=>new Promise((resolve,reject)=>template.toBlob(b=>b?resolve(b):reject(Error('用紙画像を作成できません')),'image/png'))}
+  editor.update(spec)
   resize();agenda.replaceChildren()
   q('#again').hidden=!api.handle;q('#clear').hidden=!api.info
-  if(!busy)report(api.info||'ICS未読込')
+  if(!busy)report([api.info||'ICS未読込',api.cloudStatus].filter(Boolean).join(' ／ '))
   try{
    const v=period({asset:{name}});v.noMemo=noMemo||t==='D1';v.work=work;if(work)v.days=5
    const items=api.events(v)
@@ -192,11 +230,17 @@ export function openPlanner(api,write,initial,saved,action,bind){
   catch(e){if(e.name!=='AbortError')file.click()}
  }
  file.onchange=()=>{if(file.files.length)load(null,file.files[0]);file.value=''}
+ q('#drive-ics').onclick=async()=>{
+  if(busy||!valid())return;busy=true;opts.hidden=false;report('Googleの読み取り認証を待っています…')
+  try{const f=await chooseDriveICS();busy=false;if(f)await load(null,f);else report(api.info||'ICS未読込')}
+  catch(e){report(e.message);busy=false}
+ }
  q('#again').onclick=()=>load(api.handle)
  q('#clear').onclick=async()=>{if(!busy){await api.forget();titles.checked=api.titles;show()}}
  d.ondragover=e=>{e.preventDefault();e.stopPropagation()}
  d.ondrop=e=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer.files.length)load(null,e.dataTransfer.files[0])}
  c.onclick=e=>{
+  if(e.pointerType==='pen'||editor.active())return
   const box=c.getBoundingClientRect(),scale=Math.min(box.width/c.width,box.height/c.height)
   const x=(e.clientX-box.left-box.width/2)/scale/2+c.width/4,y=(e.clientY-box.top-box.height/2)/scale/2+560
   const hit=hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
@@ -220,12 +264,12 @@ export function openPlanner(api,write,initial,saved,action,bind){
  for(const n of [-1,1])q(n<0?'#prev':'#next').onclick=()=>{
   const x=new Date(pair[0]);if(t[0]==='M')x.setUTCMonth(x.getUTCMonth()+n);else x.setUTCDate(x.getUTCDate()+n*({W:7,T:3,D:1}[t[0]]));go(iso(x))
  }
- q('#write').onclick=()=>{if(!busy){d.close();api.reveal();write(t,raw,q('#write').textContent==='旧用紙を開く'?name.replace(/^W9-/,'W8-'):name)}}
- d.oncancel=e=>{if(!opts.hidden){opts.hidden=true;e.preventDefault()}else if(busy||!valid())e.preventDefault()}
+ q('#write').onclick=async()=>{if(!busy){busy=true;try{await bridge.ensure(spec);d.close();api.reveal();await write(t,raw,name)}catch(e){report(e.message);opts.hidden=false}finally{busy=false}}}
+ d.oncancel=e=>{if(!opts.hidden){opts.hidden=true;e.preventDefault()}else if(busy||!valid()||editor.active())e.preventDefault()}
  q('#close').onclick=()=>{if(!busy)d.close()}
- d.onclose=()=>{observer.disconnect();d.remove()}
+ d.onclose=()=>{observer.disconnect();clearTimeout(refreshTimer);window.removeEventListener('tt-calendar-status',cloudStatus);window.removeEventListener('tt-calendar-change',refreshFromCloud);window.removeEventListener('tt-planner-notes',refreshFromCloud);d.remove()}
  if(!initial){raw=today();t='W8'}
- d.showModal();show()
+ d.showModal();show();cloudStatus();void api.syncCalendar?.(true)
  if(['prev','today','next'].includes(action))q('#'+action).click()
  if(['M1','W1','W8','T1','D1'].includes(action)){t=action;show()}
 }
