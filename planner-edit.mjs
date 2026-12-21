@@ -1,25 +1,58 @@
 // The planner overlays editable note content on the live calendar; coordinates stay in note space.
+const copy=v=>v==null?null:structuredClone(v);
+const penModes=['pen','pencil','marker'],eraseModes=['erase','range','lasso'],shapeModes=['rect','ellipse','line','arrow'];
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export function applyPlannerChanges(p,changes,forward){
+ // Do not overwrite modifications made by another editor/device.
+ for(const {field,before,after} of changes){
+  const expected=forward?before:after,id=(before||after).id,current=p[field]?.find(v=>v.id===id)||null;
+  if(!same(current,expected))throw Error('別の編集と競合しました。同期後に確認してください');
+ }
+ for(const field of new Set(changes.map(c=>c.field))){
+  const steps=changes.filter(c=>c.field===field),ids=new Set(steps.map(c=>(c.before||c.after).id));
+  const list=p[field].filter(v=>!ids.has(v.id));
+  for(const c of steps.sort((a,b)=>a.index-b.index)){const value=forward?c.after:c.before;if(value)list.splice(Math.min(c.index,list.length),0,copy(value))}
+  p[field]=list;
+ }
+}
+export function eraseHit(pt,points,mode){
+ if(mode==='range'){const a=points[0],b=points.at(-1);return pt[0]>=Math.min(a[0],b[0])&&pt[0]<=Math.max(a[0],b[0])&&pt[1]>=Math.min(a[1],b[1])&&pt[1]<=Math.max(a[1],b[1])}
+ if(mode==='lasso'){let inside=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const a=points[i],b=points[j];if((a[1]>pt[1])!==(b[1]>pt[1])&&pt[0]<(b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside}return inside}
+ return points.some((q,i)=>{const r=points[Math.max(0,i-1)],dx=q[0]-r[0],dy=q[1]-r[1],t=Math.max(0,Math.min(1,((pt[0]-r[0])*dx+(pt[1]-r[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(pt[0]-r[0]-dx*t,pt[1]-r[1]-dy*t)<18});
+}
 export function attachPlannerEditor(d,spread,base,ruled,bridge){
  const C=globalThis.SumiCanvas;
  const ink=document.createElement('canvas');ink.className='planner-ink';ink.setAttribute('aria-label','手帳の編集面');spread.insertBefore(ink,ruled);
  const tools=d.querySelector('#edit-tools'),status=d.querySelector('#edit-status'),file=d.querySelector('#planner-image');
- const color=tools.querySelector('[type=color]'),size=tools.querySelector('#pen-size'),obj=tools.querySelector('#object-kind');
- const penPrefs={pen:{size:'4',color:'#213a55'},pencil:{size:'3',color:'#46505a'},marker:{size:'6',color:'#f6d34b'}};
- let mode='browse',spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],images=new Map(),loading=new Set(),frame=0;
- const undoButton=tools.querySelector('#planner-undo');
- const undoState=()=>{undoButton.disabled=busy||!undo.length};
+ const W=globalThis.TTWritingTools,size=tools.querySelector('#planner-pen-size'),palette=tools.querySelector('.planner-color-group');
+ const pens=tools.querySelector('#planner-pens'),erasers=tools.querySelector('#planner-erasers'),shapes=tools.querySelector('#planner-shapes');
+ let mode='browse',penKind='pen',spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],redo=[],images=new Map(),loading=new Set(),frame=0;
+ const undoButton=W.historyButton(tools.querySelector('#planner-undo')),redoButton=W.historyButton(tools.querySelector('#planner-redo'),true);
+ const undoState=()=>{undoButton.disabled=busy||!undo.length;redoButton.disabled=busy||!redo.length};
  const say=t=>status.textContent=t;
  const active=()=>busy||!!pointer||!!textbox;
+ const modes=tools.querySelector('#planner-input-modes');
+ for(const kind of ['browse','pen','text']){const button=W.modeButton(kind,()=>{if(!active())setMode(kind==='pen'?penKind:kind)});button.dataset.inputKind=kind;modes.append(button)}
+ for(const [menu,kind,label] of [[pens,'pen',null],[erasers,'erase',null],[shapes,'rect','図形']])W.quickTool(menu,kind,next=>{if(!active())setMode(next)},{label,canUse:()=>!active()});
+ W.fillWidths(size,W.sizes[penKind]);
+ const repaintPalette=()=>W.renderPalette(palette,penKind,()=>{},()=>say('色の設定を端末に保存できません'));
+ const onPalette=e=>{if(e.detail?.kind===penKind&&d.isConnected)repaintPalette()};
+ const onWidth=e=>{if(e.detail?.kind===penKind&&d.isConnected)size.value=String(W.sizes[penKind])};
+ window.addEventListener('tt-writing-palette',onPalette);window.addEventListener('tt-writing-width',onWidth);
+ d.addEventListener('close',()=>{window.removeEventListener('tt-writing-palette',onPalette);window.removeEventListener('tt-writing-width',onWidth)},{once:true});
+ size.onchange=()=>{W.sizes[penKind]=Number(size.value);window.dispatchEvent(new CustomEvent('tt-writing-width',{detail:{kind:penKind}}))};
  function setMode(next){
-  if(mode!==next&&penPrefs[mode])penPrefs[mode]={size:size.value,color:color.value};
-  if(mode!==next&&penPrefs[next]){size.value=penPrefs[next].size;color.value=penPrefs[next].color}
-  mode=next;
+  mode=next;if(penModes.includes(next))penKind=next;
+  size.value=String(W.sizes[penKind]);repaintPalette();
   for(const b of tools.querySelectorAll('[data-mode]')){b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
+  for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.inputKind===(mode==='browse'||mode==='text'?mode:'pen')));
+  for(const [menu,choices] of [[pens,penModes],[erasers,eraseModes],[shapes,shapeModes]]){
+   const selected=choices.includes(mode);menu.classList.toggle('active',selected);if(selected){const summary=menu.querySelector('summary');summary.dataset.toolChoice=mode;if(menu!==shapes)summary.querySelector('.tool-label').textContent=W.labels[mode]}
+  }
   ink.style.pointerEvents=mode==='browse'?'none':'auto';
-  ink.style.touchAction=['browse','text'].includes(mode)?'auto':'none';
-  ink.style.cursor=mode==='text'?'text':mode==='erase'?'cell':'crosshair';
+  ink.style.touchAction='pan-x pan-y';
+  ink.style.cursor=mode==='text'?'text':eraseModes.includes(mode)?'cell':'crosshair';
   spread.classList.toggle('planner-marking',!['browse','text'].includes(mode));
-  obj.value=['rect','ellipse','line','arrow'].includes(mode)?mode:'';
  }
  function page(){return spec&&bridge.find(spec.name)?.[1]}
  function geom(p){return p?.background||{x:0,y:0,w:spec?.width>spec?.height?1400:1000,h:(spec?.width>spec?.height?1400:1000)*(spec?.height||1120)/(spec?.width||800)}}
@@ -45,32 +78,38 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
    C.drawLayerEntries(ctx,entries,bridge.drawStroke,images);
    const body=C.bodyText(p);if(body)C.drawTexts(ctx,{texts:[body]});
   }
-  if(draft&&draft.mode!=='erase')bridge.drawStroke(ctx,stroke(p,draft));
+  if(draft&&!eraseModes.includes(draft.mode))bridge.drawStroke(ctx,stroke(p,draft));
+  else if(draft&&draft.mode!=='erase'){
+   const pts=draft.points.map(pt=>map(pt,g)),a=pts[0],b=pts.at(-1);ctx.save();ctx.beginPath();
+   if(draft.mode==='range')ctx.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);else{ctx.moveTo(a[0],a[1]);for(const pt of pts)ctx.lineTo(pt[0],pt[1]);ctx.closePath()}
+   ctx.fillStyle='#3875bd22';ctx.fill();ctx.strokeStyle='#3875bd';ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.restore()
+  }
  }
  function update(next){
-  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;if(changed){undo=[];images.clear();loading.clear()}undoState();d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
+  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;if(changed){undo=[];redo=[];images.clear();loading.clear()}undoState();d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
   ink.width=base.width;ink.height=base.height;render();say('');setMode(mode);
  }
- function pushUndo(p,kind,id,value){undo.push({name:spec.name,pageId:p.id,kind,id,value});if(undo.length>40)undo.shift();undoState()}
- async function edit(fn){
+ function change(field,before,after,index){return {field,before:copy(before),after:copy(after),index}}
+ function pushUndo(p,changes){if(!changes?.length)return;undo.push({name:spec.name,pageId:p.id,changes});if(undo.length>40)undo.shift();redo=[];undoState()}
+ async function edit(fn,record=true){
   if(busy||!spec)return false;
   busy=true;undoState();d.dataset.editPending='1';say('端末に保存中…');
   try{
    const pair=await bridge.ensure(spec),[n,p]=pair;d.dataset.plannerNote=n.id||'';
-   await fn(n,p);
-   await bridge.persist(n,p);
+   const changes=await fn(n,p);
+   await bridge.persist(n,p);if(record)pushUndo(p,changes);
    say('端末保存済');render();return true;
   }catch(e){say('保存できません：'+(e.message||'再試行してください'));return false}
   finally{busy=false;undoState();delete d.dataset.editPending}
  }
  function newStroke(e){
   if(!spec||busy||textbox||e.button>0||(e.pointerType==='touch'&&mode!=='text'))return;
-  const chosen=mode==='browse'?(e.pointerType==='pen'?'pen':null):mode;
+  const chosen=mode==='browse'?(e.pointerType==='pen'?penKind:null):mode;
   if(!chosen||chosen==='text')return;
   e.preventDefault();e.stopPropagation();
   if(chosen==='image'){file.click();return}
   pointer=e.pointerId;d.dataset.editActive='1';try{ink.setPointerCapture?.(pointer)}catch{}
-  draft={id:crypto.randomUUID(),mode:chosen,color:color.value,size:size.value,points:[getPoint(e)]};
+  draft={id:crypto.randomUUID(),mode:chosen,color:W.activeColor(penKind),size:W.sizes[penKind],points:[getPoint(e)]};
   render()
  }
  // Apple Pencil writes immediately even in browse mode. Finger remains usable for calendar navigation.
@@ -90,15 +129,15 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   if(mode==='browse')ink.style.pointerEvents='none';
   if(e.type==='pointercancel'){draft=null;delete d.dataset.editActive;render();return}
   if(gesture.points.length<25000)gesture.points.push(getPoint(e));
-  if(gesture.mode==='erase'&&!page()){draft=null;delete d.dataset.editActive;render();return}
+  if(eraseModes.includes(gesture.mode)&&!page()){draft=null;delete d.dataset.editActive;render();return}
   const ok=await edit(async(n,p)=>{
-   if(gesture.mode==='erase'){
-    const g=geom(p),stride=Math.max(1,Math.floor(gesture.points.length/256)),pts=gesture.points.filter((_,i)=>i%stride===0).map(pt=>map(pt,g)),radius=18;
-    const removed=(p.strokes||[]).filter(s=>s.points.some(pt=>pts.some(q=>Math.hypot(pt[0]-q[0],pt[1]-q[1])<radius)));
-    if(removed.length){p.strokes=p.strokes.filter(s=>!removed.includes(s));pushUndo(p,'restore','',removed)}
+   if(eraseModes.includes(gesture.mode)){
+    const g=geom(p),stride=Math.max(1,Math.floor(gesture.points.length/256)),pts=gesture.points.filter((_,i)=>i%stride===0||i===gesture.points.length-1).map(pt=>map(pt,g));
+    const removed=(p.strokes||[]).flatMap((st,i)=>st.points.some(pt=>eraseHit(pt,pts,gesture.mode))?[change('strokes',st,null,i)]:[]);
+    applyPlannerChanges(p,removed,true);return removed
    }else{
     if(p.strokes.length>=20000)throw Error('手書きの上限です');
-    const s=stroke(p,gesture);if(!s.points.length)return;p.strokes.push(s);pushUndo(p,'strokes',s.id);
+    const st=stroke(p,gesture);if(!st.points.length)return;const c=change('strokes',null,st,p.strokes.length);p.strokes.push(st);return [c]
    }
   });
   draft=null;delete d.dataset.editActive;render();
@@ -111,7 +150,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   if(old)pt=[(old.x-g.x)/g.w,(old.y-g.y)/g.h,.5];
   const box=document.createElement('div');box.className='planner-text-box';textbox=box;d.dataset.editActive='1';
   const a=document.createElement('textarea');a.lang='ja';a.inputMode='text';a.maxLength=10000;a.setAttribute('aria-label','手帳に入力する文字');a.placeholder='ここに文字を入力';
-  a.style.color=color.value;a.dataset.noteId=d.dataset.plannerNote||'';
+  a.style.color=old?.color||W.activeColor(penKind);a.dataset.noteId=d.dataset.plannerNote||'';
   const width=Math.min(270,Math.max(180,spread.clientWidth*.25)),left=Math.max(0,Math.min(pt[0]*spread.clientWidth,spread.clientWidth-width-10)),top=Math.max(0,Math.min(pt[1]*spread.clientHeight,spread.clientHeight-125));
   Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px'});
   const actions=document.createElement('div');actions.className='text-actions';
@@ -127,8 +166,8 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
    if(value!==(old?.text||'')){
     const ok=await edit(async(n,p)=>{
      const g=geom(p),[x,y]=map([Math.min(pt[0],.75),Math.min(pt[1],.87),.5],g);
-     if(old){const current=p.texts.find(t=>t.id===old.id);if(!current||current.text!==old.text)throw Error('文字が別の端末で変更されました');pushUndo(p,'text-update',old.id,{...current});if(value)current.text=value;else p.texts=p.texts.filter(t=>t.id!==old.id)}
-     else if(value){if(p.texts.length>=1000)throw Error('文字の上限です');const id=crypto.randomUUID();p.texts.push({id,text:value,x,y,width:g.w*.25,size:22,lineHeight:30,color:color.value});pushUndo(p,'texts',id)}
+     if(old){const current=p.texts.find(t=>t.id===old.id);if(!current||current.text!==old.text)throw Error('文字が別の端末で変更されました');const c=change('texts',current,value?{...current,text:value}:null,p.texts.indexOf(current));applyPlannerChanges(p,[c],true);return [c]}
+     else if(value){if(p.texts.length>=1000)throw Error('文字の上限です');const id=crypto.randomUUID();const item={id,text:value,x,y,width:g.w*.25,size:22,lineHeight:30,color:W.activeColor(penKind)},c=change('texts',null,item,p.texts.length);p.texts.push(item);return [c]}
     });
     if(!ok){done=false;a.focus();return}
    }
@@ -136,17 +175,23 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   }
   a.onkeydown=e=>{e.stopPropagation();if(e.isComposing||composing)return;if(e.key==='Escape'){e.preventDefault();close()}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();finish()}};
  }
- for(const b of tools.querySelectorAll('[data-mode]'))b.onclick=()=>{if(!active())setMode(b.dataset.mode)};
- obj.onchange=()=>{const value=obj.value;if(active()){obj.value='';return}if(value==='image'){file.click();obj.value=''}else if(value)setMode(value)};
+ for(const b of tools.querySelectorAll('[data-mode]'))b.onclick=()=>{if(!active()){b.closest('details').open=false;setMode(b.dataset.mode)}};
+ tools.querySelector('#planner-insert-image').onclick=()=>{if(!active()){shapes.open=false;file.click()}};
+ tools.addEventListener('pointerdown',e=>{for(const m of [pens,erasers,shapes])if(!m.contains(e.target))m.open=false});
+ d.addEventListener('pointerdown',e=>{if(!tools.contains(e.target))for(const m of [pens,erasers,shapes])m.open=false});
  file.onchange=async()=>{
   const f=file.files[0];file.value='';if(!f||active())return;
-  await edit(async(n,p)=>{if(p.objects.length>=60)throw Error('画像・表の上限です');const g=geom(p),result=await bridge.addImage(n,p,f,g);pushUndo(p,'objects',result.id)});
+  await edit(async(n,p)=>{if(p.objects.length>=60)throw Error('画像・表の上限です');const g=geom(p),result=await bridge.addImage(n,p,f,g);return [change('objects',null,result,p.objects.indexOf(result))]});
  };
- undoButton.onclick=async()=>{
-  if(active()||!undo.length)return;const u=undo.at(-1),p=page();if(!p||p.id!==u.pageId||u.name!==spec.name)return;
-  const ok=await edit(async(n,p)=>{if(u.kind==='restore')p.strokes.push(...u.value);else if(u.kind==='text-update'){p.texts=p.texts.filter(t=>t.id!==u.id);p.texts.push(u.value)}else p[u.kind]=p[u.kind].filter(item=>item.id!==u.id)});
-  if(ok)undo.pop();undoState()
- };
+ async function history(forward){
+  const from=forward?redo:undo,to=forward?undo:redo;
+  if(active()||!from.length)return;
+  const u=from.at(-1),p=page();if(!p||p.id!==u.pageId||u.name!==spec.name)return;
+  const ok=await edit(async(n,p)=>{applyPlannerChanges(p,u.changes,forward)},false);
+  if(ok){from.pop();to.push(u)}undoState()
+ }
+ undoButton.onclick=()=>history(false);redoButton.onclick=()=>history(true);
+ d.addEventListener('keydown',e=>{if(e.isComposing||e.target.closest('textarea,input,[contenteditable=true]')||!(e.ctrlKey||e.metaKey)||!['z','y'].includes(e.key.toLowerCase()))return;e.preventDefault();e.stopPropagation();history(e.shiftKey||e.key.toLowerCase()==='y')});
  setMode('browse');undoState();
  return {update,active,render};
 }

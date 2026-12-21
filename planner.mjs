@@ -1,8 +1,8 @@
-import {drawAxis} from './planner-layout.mjs?v=rc27'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc27'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc27'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc27'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc27'
+import {drawAxis,plannerDisplayWidth} from './planner-layout.mjs?v=rc28'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc28'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc28'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc28'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc28'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -64,7 +64,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner aside{min-height:0;overflow:auto;overflow-wrap:anywhere;background:#f8fbfd;border:1px solid #dae4ed;border-radius:8px;padding:8px;font-size:var(--agenda-size,14px)}
  #tt-planner aside h4{margin:10px 2px 6px}
  #tt-planner aside button{text-align:left;width:100%;margin:2px 0;white-space:normal;line-height:1.5}
- #tt-planner section.solo{grid-template-columns:minmax(0,1fr)}
+ #tt-planner section.solo{grid-template-columns:minmax(0,1fr);padding-inline:3px}
+ #tt-planner section.solo .scroll{scrollbar-gutter:stable}
  #tt-planner section.solo aside{display:none}
  #tt-planner #options{position:absolute;right:10px;top:100%;z-index:10;width:min(360px,94vw);max-height:60dvh;overflow:auto;padding:14px;border:1px solid #bfd1df;border-radius:10px;background:white;box-shadow:0 8px 26px #233e5330;line-height:1.6}
  #tt-planner #options:not([hidden]){display:grid;gap:9px}
@@ -84,8 +85,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner #import-actions button:disabled{opacity:.52;cursor:default}
  #tt-planner .import-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
  #tt-planner #import-warning{font-size:12px;color:#5c7081}
- #tt-planner #planner-undo.history-control{min-width:35px;width:38px;padding:2px 4px;min-height:38px}
- #tt-planner #planner-undo.history-control .history-arrow svg{width:22px;height:22px}
+ #tt-planner .planner-history .history-control{min-width:35px;width:38px;padding:2px 4px;min-height:38px}
+ #tt-planner .planner-history .history-control .history-arrow svg{width:22px;height:22px}
  #tt-planner #options output{overflow-wrap:anywhere;font-size:12px}
 
  #tt-planner #period{margin-right:auto;color:#47647c;font-size:13px}
@@ -114,14 +115,33 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   #tt-planner header{gap:3px;padding:4px 5px}
   #tt-planner header .pack{max-width:100%;gap:3px}
   #tt-planner header button,#tt-planner header select{font-size:12px;padding:4px 6px;min-height:30px}
-  #tt-planner #edit-tools{flex-wrap:nowrap!important;overflow-x:auto;padding:4px!important;scrollbar-width:thin}
+  #tt-planner #edit-tools{flex-wrap:wrap;padding:4px!important}
   #tt-planner #edit-tools>*{flex:none}#tt-planner #edit-status{min-width:86px;max-width:150px;white-space:normal}
   #tt-planner footer{font-size:12px}
   #tt-planner .planner-text-box{width:min(270px,85vw)!important}
  }
 
  #tt-planner #edit-tools{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:4px 10px;background:white;border-bottom:1px solid #cbd9e2}
- #tt-planner #edit-tools input[type=color]{width:32px;height:30px;padding:2px;border:1px solid #c9d8e3;border-radius:5px;background:white}
+ #tt-planner #edit-tools{position:relative;z-index:8;gap:5px 8px}
+ #tt-planner .planner-tool-group,#tt-planner .planner-history{display:flex;align-items:center;gap:4px;flex:none}
+ #tt-planner #edit-tools .input-mode-switch{padding:2px;gap:2px;flex:none}
+ #tt-planner #edit-tools .input-mode-switch button{border:0;background:transparent;color:#34495e;font-weight:700;display:flex;gap:4px;align-items:center;padding:4px 7px}
+ #tt-planner #edit-tools .input-mode-switch button[aria-pressed=true]{background:#213a55;color:white}
+ #tt-planner #edit-tools .input-mode-icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ #tt-planner .planner-tool-menu{position:relative;flex:none}
+ #tt-planner .planner-tool-menu summary{display:flex;align-items:center;gap:4px;cursor:pointer;border:1px solid #c9d8e3;border-radius:6px;padding:2px 5px;background:white;min-height:30px;white-space:nowrap;font-size:13px;list-style:none;box-sizing:border-box}
+ #tt-planner .planner-tool-menu.active summary{background:#e3edf5;border-color:#7d9eb7;color:#213a55;font-weight:700}
+ #tt-planner .planner-tool-menu summary::-webkit-details-marker{display:none}
+ #tt-planner .planner-tool-menu .tool-dropdown{min-height:25px;min-width:22px;display:grid;place-items:center;border-left:1px solid #d2dde5;font-size:11px;padding-inline:3px}
+ #tt-planner .planner-tool-options{position:absolute;top:calc(100% + 4px);left:0;min-width:125px;display:grid;gap:3px;padding:6px;background:white;border:1px solid #c9d8e3;border-radius:7px;box-shadow:0 6px 15px #213a552a;z-index:12}
+ #tt-planner .planner-tool-menu:not([open]) .planner-tool-options{display:none}
+ #tt-planner .planner-tool-options button{text-align:left}
+ #tt-planner #edit-tools .planner-color-group{display:flex;align-items:center;gap:3px;flex:none}
+ #tt-planner #edit-tools .color-chip{width:26px;height:26px;min-width:26px;min-height:26px;padding:0;border:2px solid transparent;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px #213a5533}
+ #tt-planner #edit-tools .color-chip.active{border-color:#294960;box-shadow:inset 0 0 0 2px white}
+ #tt-planner .size-label{display:flex;gap:3px;align-items:center;white-space:nowrap;font-size:12px}
+ #tt-planner #edit-tools .planner-history{gap:4px;margin-left:auto}
+ @media(max-width:700px){#tt-planner #edit-tools{gap:4px 5px}#tt-planner #edit-tools .planner-history{margin-left:0}#tt-planner #edit-tools .input-mode-switch button{padding:4px 6px}#tt-planner .planner-tool-menu summary{font-size:12px}#tt-planner #edit-tools .planner-color-group{gap:2px}#tt-planner #edit-tools .color-chip{width:24px;height:24px;min-width:24px;min-height:24px}}
  #tt-planner #edit-status{font-size:12px;min-width:0;flex:1;overflow-wrap:anywhere;color:#49677d}
  #tt-planner #edit-tools button,#tt-planner #edit-tools select{min-height:30px;padding:3px 7px}
  #tt-planner textarea{box-sizing:border-box;resize:none;background:transparent;color:#213a55;border:0;padding:0;font-family:sans-serif}
@@ -141,12 +161,15 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  <button id="pick">端末からICSを選択</button><button id="drive-ics">Google Driveから選択</button><button id="again">前回のファイルを再読込</button><small id="again-hint"></small></div><input id="ics-file" type="file" accept=".ics,text/calendar" hidden></div>
  <label><input type="checkbox" id="ics-titles"> 件名（非公開を含む）</label><button id="clear">予定を消去</button><output role="status"></output></div></header>
  <div id="edit-tools" aria-label="手帳の入力ツール">
- <button data-mode="browse" title="予定の詳細・スクロール">閲覧</button><button data-mode="pen">ペン</button><button data-mode="pencil">鉛筆</button><button data-mode="marker">マーカー</button><button data-mode="erase">消しゴム</button><button data-mode="text" title="メモ欄または用紙をタップして文字入力">文字入力</button>
- <label class="pack">色 <input type="color" value="#213a55" aria-label="入力色"></label><label class="pack">太さ <select id="pen-size" aria-label="線の太さ"><option value="1">極細</option><option value="2">細</option><option value="3">3</option><option value="4" selected>標準</option><option value="6">6</option><option value="8">太</option><option value="12">極太</option></select></label>
- <select id="object-kind" aria-label="オブジェクト挿入"><option value="">オブジェクト ▾</option><option value="rect">四角</option><option value="ellipse">楕円</option><option value="line">直線</option><option value="arrow">矢印</option><option value="image">画像</option></select><input id="planner-image" type="file" accept="image/*" hidden>
- <button id="planner-undo" class="history-control" aria-label="元に戻す" title="直前の書き込みを元に戻す"><span class="history-arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h9a6 6 0 0 1 0 12H7" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"/><path d="M9 2.5 1.5 9 9 15.5Z" fill="currentColor" stroke="none"/></svg></span><small aria-hidden="true">BACK</small></button><span id="edit-status" role="status"></span></div>
+ <div id="planner-input-modes" class="input-mode-switch" role="group" aria-label="入力モード"></div>
+ <div class="planner-tool-group">
+ <details id="planner-pens" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="pen">ペン</button><button data-mode="pencil">鉛筆</button><button data-mode="marker">蛍光ペン</button></div></details>
+ <details id="planner-erasers" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="erase">消しゴム</button><button data-mode="range">範囲消し（四角）</button><button data-mode="lasso">範囲消し（自由）</button></div></details>
+ <div class="color-group planner-color-group"></div><label class="size-label">太さ <select id="planner-pen-size" aria-label="線の太さ"></select></label></div>
+ <div class="planner-tool-group"><details id="planner-shapes" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="rect">四角</button><button data-mode="ellipse">円・楕円</button><button data-mode="line">直線</button><button data-mode="arrow">矢印</button><button id="planner-insert-image">画像</button></div></details><input id="planner-image" type="file" accept="image/*" hidden></div>
+ <span id="edit-status" role="status"></span><div class="history-actions planner-history"><button id="planner-undo"></button><button id="planner-redo"></button></div></div>
  <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
- <footer><span id="period"></span><select id="display-mode" aria-label="表示幅"><option value="auto">表示幅・自動</option><option value="whole">全体表示</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="display-mode" aria-label="表示幅"><option value="auto">表示幅・自動</option><option value="whole">全体表示</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
@@ -171,6 +194,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  function importContext(){return importKind?{kind:importKind,includeCancelled:cancelled.checked}:null}
  titles.checked=api.titles
  const spread=q('.spread'),ruled=q('#ruled')
+ q('#planner-version').textContent=globalThis.TTWritingTools.version();
  const editor=attachPlannerEditor(d,spread,c,ruled,bridge)
  const cloudButton=q('#cloud-sync');
  function cloudStatus(){
@@ -198,10 +222,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  let zoom=1,fit='page'
  const viewWidth=q('#display-mode');if(!['auto','whole','readable'].includes(displayMode))displayMode='auto';viewWidth.value=displayMode;
  function baseWidth(){
-  const ratio=c.width/c.height,base=Math.min(scroll.clientWidth,scroll.clientHeight*ratio);
-  const narrow=matchMedia('(max-width:700px)').matches;
-  if(displayMode==='whole'||displayMode==='auto'&&!narrow)return base;
-  return Math.max(base,axis==='h'&&['M1','W8','W1'].includes(t)?1120:axis==='h'&&t==='T1'?850:750);
+  return plannerDisplayWidth({width:scroll.clientWidth,height:scroll.clientHeight,ratio:c.width/c.height,solo:section.classList.contains('solo'),displayMode,narrow:matchMedia('(max-width:700px)').matches,readableWidth:axis==='h'&&['M1','W8','W1'].includes(t)?1120:axis==='h'&&t==='T1'?850:750});
  }
  viewWidth.onchange=()=>{displayMode=viewWidth.value;try{globalThis.TTStorage?.setItem('tt_view_size',displayMode)}catch{}fit='page';zoom=1;resize()};
  function resize(){
@@ -209,7 +230,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   const ratio=c.width/c.height,base=baseWidth()
   const width=fit==='width'?scroll.clientWidth:fit==='height'?scroll.clientHeight*ratio:base*zoom
   spread.style.width=Math.floor(width)+'px'
-  q('#zoom').textContent=fit==='page'?(displayMode==='readable'||displayMode==='auto'&&matchMedia('(max-width:700px)').matches?'読みやすく':'標準'):fit==='width'?'横合わせ':fit==='height'?'縦合わせ':Math.round(zoom*100)+'%'
+  q('#zoom').textContent=fit==='page'?(displayMode==='readable'||displayMode==='auto'&&matchMedia('(max-width:700px)').matches?'読みやすく':displayMode==='auto'&&section.classList.contains('solo')?'横幅優先':'標準'):fit==='width'?'横合わせ':fit==='height'?'縦合わせ':Math.round(zoom*100)+'%'
   scale()
  }
  const observer=new ResizeObserver(resize);observer.observe(scroll)

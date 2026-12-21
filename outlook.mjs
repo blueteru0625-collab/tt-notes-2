@@ -1,6 +1,6 @@
-import {axisLayout} from './planner-layout.mjs?v=rc27'
-import {weeklyLayout} from './calendar.mjs?v=rc27'
-import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc27'
+import {axisLayout} from './planner-layout.mjs?v=rc28'
+import {weeklyLayout} from './calendar.mjs?v=rc28'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc28'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -252,7 +252,7 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc27')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc28')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
@@ -329,7 +329,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc27')
+   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc28')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)

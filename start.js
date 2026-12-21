@@ -28,10 +28,10 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc27';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc28';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
-  brand.append(mark,el('strong','','TT_Notes_2'),settings);
+  brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
   const actions=el('div','start-actions');
   for(const [kind,label] of [['note','新規メモ'],['todo','新規ToDo'],['shopping','新規チェックリスト'],['calendar','新規カレンダー']]){
    const action=el('button','start-create',label);action.type='button';

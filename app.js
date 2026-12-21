@@ -298,7 +298,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc27'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc28'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -330,11 +330,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc27')
+      const mod=await import('./outlook.mjs?v=rc28')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc27')
+      const {openPlanner}=await import('./planner.mjs?v=rc28')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -381,7 +381,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc27')
+      const {openCalendar}=await import('./calendar.mjs?v=rc28')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -2483,14 +2483,15 @@
     const remove=button('削除',()=>{if(t.text&&!confirm('この文字を削除しますか？'))return;if(t.text.trim())beforeSheetTextChange();page.texts=page.texts.filter(x=>x.id!==t.id);finishSheetText();setTool('body');scheduleSave(current());});remove.className='sheet-text-delete';const confirmText=()=>{area.blur();finishSheetText();setTool('body');};const confirmButton=button(body?'完了':'入力確定',confirmText);confirmButton.className='free-text-confirm-toolbar';let cancelText=null;if(!body){cancelText=()=>{area.oninput=null;area.blur();const index=page.texts.findIndex(x=>x.id===t.id);if(originalText){if(index>=0)page.texts[index]=structuredClone(originalText);area.value=originalText.text;}else{page.texts=page.texts.filter(x=>x.id!==t.id);area.value='';}scheduleSave(current());finishSheetText(false,true);setTool('body');};const cancelButton=button('キャンセル',cancelText);cancelButton.className='free-text-cancel-toolbar';bar.insertBefore(cancelButton,confirmButton);const actions=document.createElement('div');actions.className='free-text-actions';const cancel=document.createElement('button');cancel.type='button';cancel.className='free-text-cancel';cancel.textContent='キャンセル';cancel.onclick=cancelText;const nearby=document.createElement('button');nearby.type='button';nearby.className='free-text-confirm';nearby.textContent='✓ 入力確定';nearby.setAttribute('aria-label','自由文字の入力を確定');nearby.onclick=confirmText;actions.append(cancel,nearby);box.append(actions);}
     const area=document.createElement('textarea');area.lang='ja';area.inputMode='text';area.autocapitalize='off';let textComposing=false;area.addEventListener('compositionstart',()=>{textComposing=true;});area.addEventListener('compositionend',()=>{textComposing=false;area.oninput?.();});area.addEventListener('beforeinput',e=>{if(!imeActive(e,textComposing))handleHistoryCommand(e);});area.rows=1;area.setAttribute('aria-label',body?'本文':'シート内の文字');area.placeholder=body?'ここから書き始める…':'ここに入力';area.value=t.text;area.maxLength=500000;if(body){area.onselect=()=>positionSheetEditor();area.onkeyup=()=>positionSheetEditor();area.onclick=()=>positionSheetEditor();}if(body){let tap;area.onpointerdown=e=>{tap={x:e.clientX,y:e.clientY};};area.onpointerup=e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<8){const r=area.getBoundingClientRect(),scale=r.width/t.width;placeBodyCaret([t.x+(e.clientX-r.left)/scale,t.y+(e.clientY-r.top)/scale],true);}tap=null;};area.onpointercancel=()=>{tap=null;};}area.oninput=e=>{if(imeActive(e||{},textComposing)||t.text===area.value)return;beforeSheetTextChange(e?.inputType||'');t.text=area.value;if(body){C.layoutBody(page);applyCanvas();}scheduleSave(current());positionSheetEditor();if(body){const before={...t,text:area.value.slice(0,area.selectionStart)},line=C.textLines(ctx,before).length-1,scale=$('ink-canvas').getBoundingClientRect().width/geometry().w*geometry().zoom,caret=area.getBoundingClientRect().top+(line+1)*C.lineHeight(t)*scale,v=window.visualViewport,bottom=v?v.offsetTop+v.height:window.innerHeight;if(caret>bottom-40)$('editor').scrollTop+=caret-bottom+40;}};area.onkeydown=e=>{if(imeActive(e,textComposing)||handleHistoryCommand(e))return;if(e.key==='Escape'){e.preventDefault();if(cancelText)cancelText();else{finishSheetText();setTool('body');}}};box.append(area);document.querySelector('.ink-toolbar').after(bar);$('paper').append(box);renderPage();area.focus({preventScroll:true});if(body)area.setSelectionRange(area.value.length,area.value.length);
   }
-  const widthChoices=[2,3,4,6,9],widthNames=['極細','細','中','太','極太'];
-  let writingDefaults={tool:'pen',pen:4,pencil:3,marker:6},toolSizes={pen:4,pencil:3,marker:6};
-  const paletteDefaults={pen:['#171717','#3875bd','#d65b55'],pencil:['#454545','#925b45','#547890'],marker:['#fff000','#ff9f1c','#82f52a']};let penPalettes=JSON.parse(JSON.stringify(paletteDefaults)),paletteSlots={pen:0,pencil:0,marker:0},paletteKind='pen';
-  function savePalettes(){try{window.TTStorage.setItem('tt_notes_palettes',JSON.stringify({colors:penPalettes,slots:paletteSlots}));}catch{toast('色は変更しましたが、端末への設定保存ができませんでした');}}
+  const writingTools=window.TTWritingTools,widthChoices=writingTools.widths,widthNames=writingTools.widthNames;
+  let writingDefaults={tool:'pen',pen:4,pencil:3,marker:6},toolSizes=writingTools.sizes;
+  const {colors:penPalettes,slots:paletteSlots}=writingTools.palette();let paletteKind='pen';
   function normalizeWritingDefaults(value){const out={tool:value?.tool==='pencil'?'pencil':'pen'};for(const [kind,fallback] of [['pen',4],['pencil',3],['marker',6]])out[kind]=widthChoices.includes(Number(value?.[kind]))?Number(value[kind]):fallback;return out;}
-  function renderPalette(){const group=document.querySelector('.color-group');if(!group)return;group.replaceChildren();group.setAttribute('aria-label','道具別の3色パレット');penPalettes[paletteKind].forEach((color,i)=>{const b=document.createElement('button');b.className='color-chip'+(i===paletteSlots[paletteKind]?' active':'');b.dataset.color=color;b.style.setProperty('--swatch',color);b.title='色 '+(i+1);b.setAttribute('aria-label','色 '+(i+1));b.setAttribute('aria-pressed',String(i===paletteSlots[paletteKind]));b.onclick=()=>{paletteSlots[paletteKind]=i;inkColor=color;savePalettes();renderPalette();};group.append(b);});const picker=window.TTColors.create({value:inkColor,label:'変更',marker:paletteKind==='marker',onChange:color=>{inkColor=color;penPalettes[paletteKind][paletteSlots[paletteKind]]=color;savePalettes();renderPalette();}});picker.setAttribute('aria-label','ペンの色を変更');picker.title='ペンの色を変更';group.append(picker);}
-  function applyWritingDefaults(){toolSizes={pen:writingDefaults.pen,pencil:writingDefaults.pencil,marker:writingDefaults.marker};size=toolSizes[tool]||toolSizes.pen;setTool(writingDefaults.tool);}
-  function loadWritingSettings(){try{const saved=JSON.parse(window.TTStorage.getItem('tt_notes_palettes')||'{}');for(const kind of ['pen','pencil','marker']){penPalettes[kind]=paletteDefaults[kind].map((v,i)=>/^#[0-9a-f]{6}$/i.test(saved.colors?.[kind]?.[i])?saved.colors[kind][i]:v);paletteSlots[kind]=[0,1,2].includes(saved.slots?.[kind])?saved.slots[kind]:0;}}catch{}try{writingDefaults=normalizeWritingDefaults(JSON.parse(window.TTStorage.getItem('suminote_writing_defaults')||'{}'));}catch{writingDefaults=normalizeWritingDefaults({});}for(const kind of ['tool','pen','pencil','marker'])$('default-'+kind).value=String(writingDefaults[kind]);applyWritingDefaults();}
+  function renderPalette(){const group=document.querySelector('.color-group');if(!group)return;inkColor=writingTools.activeColor(paletteKind);writingTools.renderPalette(group,paletteKind,color=>{inkColor=color},()=>toast('色は変更しましたが、端末への設定保存ができませんでした'));}
+  window.addEventListener('tt-writing-width',e=>{if(e.detail?.kind===tool){size=toolSizes[tool];$('pen-size').value=String(size)}});
+  window.addEventListener('tt-writing-palette',e=>{if(e.detail?.kind===paletteKind){inkColor=writingTools.activeColor(paletteKind);renderPalette()}});
+  function applyWritingDefaults(){Object.assign(toolSizes,{pen:writingDefaults.pen,pencil:writingDefaults.pencil,marker:writingDefaults.marker});size=toolSizes[tool]||toolSizes.pen;setTool(writingDefaults.tool);}
+  function loadWritingSettings(){try{writingDefaults=normalizeWritingDefaults(JSON.parse(window.TTStorage.getItem('suminote_writing_defaults')||'{}'));}catch{writingDefaults=normalizeWritingDefaults({});}for(const kind of ['tool','pen','pencil','marker'])$('default-'+kind).value=String(writingDefaults[kind]);applyWritingDefaults();}
   function bindWritingSettings(){
     const deviceLabel=document.createElement('label');deviceLabel.className='field-label';deviceLabel.textContent='この端末の名前（同名・同期競合時に付ける名前）';const deviceInput=document.createElement('input');deviceInput.type='text';deviceInput.maxLength=32;deviceInput.value=deviceName();deviceInput.placeholder='例：会社iPad';deviceInput.onchange=()=>{const name=deviceInput.value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,32);if(name)window.TTStorage.setItem('tt_notes_device_name',name);else window.TTStorage.removeItem('tt_notes_device_name');deviceInput.value=deviceName();toast('端末名を保存しました');};deviceLabel.append(deviceInput);$('settings-dialog').querySelector('.dialog-body').prepend(deviceLabel);
     const label=document.createElement('label');label.className='text-focused-setting';const check=document.createElement('input');check.type='checkbox';check.id='text-focused-mode';check.checked=window.TTStorage.getItem('tt_notes_text_focused')==='true';const description=document.createElement('span');description.textContent='文字入力中心';label.title='ペン・消しゴムを非表示にします。この端末だけに適用します。';label.append(check,description);document.querySelector('.canvas-controls').prepend(label);document.body.classList.toggle('text-focused-mode',check.checked);check.onchange=()=>{document.body.classList.toggle('text-focused-mode',check.checked);if(check.checked){setTool('body');}try{window.TTStorage.setItem('tt_notes_text_focused',String(check.checked));}catch{toast('表示を切り替えましたが、この端末に設定を保存できませんでした。');}};
@@ -2498,7 +2499,7 @@
   }
   function organizeWorkspace(){
     const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;};
-    const widthSelect=$('pen-size');widthSelect.replaceChildren();widthChoices.forEach((value,i)=>{const o=make('option','',widthNames[i]);o.value=value;widthSelect.append(o);});widthSelect.value='4';
+    const widthSelect=$('pen-size');writingTools.fillWidths(widthSelect,4);
     const menu=(label,id)=>{const el=make('details','workspace-menu');el.id=id;el.append(make('summary','outline-btn',label));const panel=make('div','workspace-menu-panel');el.append(panel);return {el,panel};};
     const top=document.querySelector('.top-actions'),heading=document.querySelector('.editor-heading'),pdfStatus=$('pdf-status');
     const actions=menu('その他','note-actions');
@@ -2528,14 +2529,7 @@
     const textTool=make('button','tool-btn','T 文字');textTool.id='tool-text';textTool.title='同じシートに文字を入力';const pencil=make('button','tool-btn','✎ 鉛筆');pencil.id='tool-pencil';pencil.title='鉛筆';$('tool-pen').after(pencil);pencil.after(textTool);pencil.onclick=()=>setTool('pencil');textTool.onclick=()=>{setTab('ink');setTool('text');};
     const shapes=menu('図形','shape-tools');shapes.el.querySelector('summary').className='tool-btn';textTool.after(shapes.el);for(const [kind,label] of Object.entries(C.shapeLabels)){const b=make('button','secondary-small',label);b.id='tool-'+kind;b.onclick=()=>{setTool(kind);shapes.el.open=false;};shapes.panel.append(b);}
     const group=document.querySelector('.tool-group');const pens=menu('ペン ▾','pen-tools');pens.el.querySelector('summary').className='tool-btn';$('tool-marker').querySelector('span').textContent='蛍光ペン';pens.panel.append($('tool-pen'),pencil,$('tool-marker'));const erasers=menu('消す ▾','erase-tools');erasers.el.querySelector('summary').className='tool-btn';$('tool-range').textContent='範囲消し（四角）';$('tool-eraser').textContent='消しゴム';const lasso=make('button','tool-btn','範囲消し（自由）');lasso.id='tool-lasso';lasso.onclick=()=>setTool('lasso');erasers.panel.append($('tool-eraser'),$('tool-range'),lasso);textTool.textContent='TextBox';textTool.title='位置を指定して文字を挿入';paste.textContent='図挿入';paste.title='写真・PDFを挿入';const bodyTool=make('button','tool-btn','文字入力');bodyTool.id='tool-body';bodyTool.title='罫線に沿って本文を入力';bodyTool.onclick=()=>{if(sheetEditing?.id===C.bodyId){window.TTBody?.focus();$('sheet-text-editor')?.querySelector('textarea')?.focus({preventScroll:true});return;}setTab('ink');setTool('body');openSheetText([40,80],true);};group.replaceChildren(pens.el,erasers.el,bodyTool,textTool,shapes.el,paste);for(const m of [pens,erasers,shapes])m.panel.addEventListener('click',e=>{if(e.target.closest('button'))m.el.open=false;});
-    function quickTool(menu,initial){const summary=menu.el.querySelector('summary');summary.dataset.toolChoice=initial;summary.innerHTML='<span class="tool-label">'+(initial==='pen'?'ペン':initial==='eraser'?'消しゴム':'図形')+'</span><span class="tool-dropdown" role="button" tabindex="0" aria-label="種類を選択">▼</span>';const arrow=summary.querySelector('.tool-dropdown');arrow.addEventListener('pointerdown',e=>{e.stopPropagation();});arrow.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();menu.el.open=!menu.el.open;});arrow.addEventListener('keydown',e=>{if(['Enter',' ','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();menu.el.open=true;menu.panel.querySelector('button')?.focus();}});summary.title='名前をタップで使用・▼で種類を選択';summary.setAttribute('aria-description','名前をタップで使用、右側の▼で種類を選択。長押しも使えます');let timer,start,held=false,cancelled=false;
-      const clear=()=>{clearTimeout(timer);timer=null;};
-      summary.addEventListener('pointerdown',e=>{if(e.button!==0)return;held=false;cancelled=false;start=[e.clientX,e.clientY];clear();timer=setTimeout(()=>{held=true;menu.el.open=true;},450);});
-      summary.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>10){clear();cancelled=true;}});
-      summary.addEventListener('pointerup',()=>{clear();start=null;});summary.addEventListener('pointercancel',()=>{clear();start=null;cancelled=true;});summary.addEventListener('pointerleave',clear);
-      summary.addEventListener('click',e=>{e.preventDefault();clear();if(held||cancelled){held=false;cancelled=false;return;}menu.el.open=false;setTool(summary.dataset.toolChoice);if(menu===shapes)setInsertToolsOpen(false);});
-      summary.addEventListener('contextmenu',e=>{e.preventDefault();clear();held=true;menu.el.open=true;});summary.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();menu.el.open=true;menu.panel.querySelector('button')?.focus();}if(e.key==='Escape'){menu.el.open=false;}});
-    }
+    function quickTool(menu,initial){writingTools.quickTool(menu.el,initial,next=>{setTool(next);if(menu===shapes)setInsertToolsOpen(false)},{label:menu===shapes?'図形':undefined});}
     quickTool(pens,'pen');quickTool(erasers,'eraser');quickTool(shapes,'rect');
     for(const [id,path] of [['tool-eraser','M4 14 L13 5 L21 13 L13 21 L9 21 Z M9 10 L17 18'],['tool-range','M4 4 H20 V20 H4 Z'],['tool-lasso','M5 5 C14 0 23 7 19 16 C16 23 4 22 3 14 C2 10 6 7 9 11 C13 16 5 25 2 22']]){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const shape=document.createElementNS('http://www.w3.org/2000/svg','path');shape.setAttribute('d',path);if(id!=='tool-eraser')shape.setAttribute('stroke-dasharray','3 2');svg.append(shape);$(id).prepend(svg);}
 
@@ -2979,19 +2973,7 @@
   function installInputDock(){const backgroundText=document.createElement('button');backgroundText.type='button';backgroundText.className='secondary-small';backgroundText.textContent='背景テキスト';backgroundText.onclick=openBackgroundText;$('note-actions').querySelector('.workspace-menu-panel').append(backgroundText);
     const dock=document.createElement('div');dock.id='input-dock';dock.setAttribute('aria-label','入力モードと編集操作');
     const modes=document.createElement('div');modes.className='input-mode-switch';
-    for(const [mode,label,short,path] of [
-      ['pen','ペン入力','ペン','M4 20l1-5L16 4l4 4L9 19l-5 1ZM13 7l4 4M5 15l4 4'],
-      ['text','文字入力','文字','M5 19l7-14 7 14M8 14h8'],
-    ]){
-      const b=document.createElement('button');
-      b.type='button';
-      b.id='input-mode-'+mode;
-      b.innerHTML='<svg class="toolbar-icon input-mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
-      const text=document.createElement('span');text.className='input-mode-label';text.textContent=label;text.dataset.compactLabel=short;
-      b.setAttribute('aria-label',label);b.append(text);
-      b.onclick=()=>chooseInputMode(mode);
-      modes.append(b);
-    }
+    for(const mode of ['pen','text']){const b=writingTools.modeButton(mode,()=>chooseInputMode(mode));b.id='input-mode-'+mode;modes.append(b);}
     const status=document.createElement('span');status.id='input-mode-status';status.setAttribute('role','status');
     const recordings=document.createElement('button');recordings.id='audio-library-button';recordings.type='button';recordings.className='outline-btn';recordings.textContent='♫ 録音一覧 0';recordings.onclick=()=>{setTab('audio');$('audio-panel').scrollIntoView({block:'start'});};
     dock.append(modes,document.querySelector('.clipboard-controls'),status,$('record-button'),recordings);document.querySelector('.editor-heading').after(dock);
@@ -3029,7 +3011,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc27')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc28')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3072,7 +3054,7 @@
     const tabs=document.createElement('div');tabs.className='recognition-tabs';tabs.setAttribute('aria-label','認識画面');
     for(const [id,label] of [['tab-handwriting','手書き文字認識'],['tab-audio','音声文字起こし']]){const b=$(id);b.textContent=label;b.className='recognition-tab';tabs.append(b);}
     const history=document.querySelector('.history-actions');history.before(tabs);
-    for(const [id,label,caption] of [['undo-btn','元に戻す','BACK'],['redo-btn','やり直す','FWD']]){const b=$(id),icon=document.createElement('span'),text=document.createElement('small');b.classList.add('history-control');icon.className='history-arrow';icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><g'+(id==='redo-btn'?' transform="translate(24 0) scale(-1 1)"':'')+'><path d="M6 9h9a6 6 0 0 1 0 12H7" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"/><path d="M9 2.5 1.5 9 9 15.5Z" fill="currentColor" stroke="none"/></g></svg>';text.textContent=caption;text.setAttribute('aria-hidden','true');b.replaceChildren(icon,text);b.setAttribute('aria-label',label);b.title=label+(id==='undo-btn'?'（Ctrl/⌘+Z）':'（Ctrl/⌘+Shift+Z）');}
+    for(const [id,forward] of [['undo-btn',false],['redo-btn',true]])writingTools.historyButton($(id),forward);
     const settings=$('settings-dialog').querySelector('.dialog-body');const advanced=document.createElement('details');advanced.className='settings-section';const summary=document.createElement('summary');summary.textContent='文字認識の詳細・端末内OCR';advanced.append(summary,$('ocr-panel'),$('recognize-page'));settings.append(advanced);
     $('handwriting-panel').insertBefore($('ocr-progress'),$('handwriting-results'));$('ocr-progress').after($('ocr-cancel'));
     $('audio-settings').hidden=true;$('audio-ready-state').hidden=true;
@@ -3134,7 +3116,7 @@
     let titleComposing=false;$('note-title').addEventListener('compositionstart',()=>titleComposing=true);$('note-title').addEventListener('compositionend',()=>titleComposing=false);$('note-title').addEventListener('keydown',e=>{if(e.key==='Enter'&&!imeActive(e,titleComposing)){e.preventDefault();$('note-title').blur();flushChanges();}});
     $('note-title').addEventListener('change',()=>applyNoteTitle($('note-title').value));$('note-title').addEventListener('input',()=>{const n=current();if(!n)return;n.title=$('note-title').value.trim()?$('note-title').value:uniqueTitle(provisionalTitle(n.createdAt),n.id);$('current-crumb').textContent=safeTitle(n);scheduleSave(n)});$('note-text').addEventListener('input',()=>{const n=current();if(!n)return;n.body=$('note-text').value;scheduleSave(n);updateWordCount()});$('tab-text').addEventListener('click',()=>setTab('text'));$('tab-ink').addEventListener('click',()=>setTab('ink'));$('tab-mixed').addEventListener('click',()=>setTab('mixed'));$('tab-handwriting').addEventListener('click',()=>setTab('handwriting'));$('tab-audio').addEventListener('click',()=>setTab('audio'));
     $('tool-pen').addEventListener('click',()=>setTool('pen'));$('tool-marker').addEventListener('click',()=>setTool('marker'));$('tool-eraser').addEventListener('click',()=>setTool('eraser'));$('tool-range').addEventListener('click',()=>setTool('range'));document.addEventListener('keydown',cancelObjectInsertion);
-    $('pen-size').addEventListener('change',e=>{size=Number(e.target.value);if(tool in toolSizes)toolSizes[tool]=size;});bindWritingSettings();
+    $('pen-size').addEventListener('change',e=>{size=Number(e.target.value);if(tool in toolSizes){toolSizes[tool]=size;window.dispatchEvent(new CustomEvent('tt-writing-width',{detail:{kind:tool}}))}});bindWritingSettings();
     pageFlow=window.TTPageFlow.init({current,draw:drawStroke,removeBreak:removePageBreakAt,tapBusy:()=>!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active()),busy:()=>!!startScreen?.active()||!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active())||now()-lastInkAt<1200,finish:finishSheetText,resize:()=>{applyCanvas();renderPage();},switch:switchPage,add:addPage});
     viewState=window.TTViewState?.init({current,syncNote:n=>!pristineStarter(n),deleted:id=>notes.get(id)?.deleted===true,editor:$('editor'),surfaces:()=>pageFlow.surfaces(),scrollHost:()=>pageFlow.scrollHost(),reveal:()=>pageFlow.reveal(),hidden:()=>!!startScreen?.active(),enabled:()=> (autoSync||manualSync)&&navigator.onLine!==false&&!window.SumiOffline?.localOnly,changed:()=>updateSyncButton()});
     pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom);}});
@@ -3729,7 +3711,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc27').then(mod=>{
+    void import('./outlook.mjs?v=rc28').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

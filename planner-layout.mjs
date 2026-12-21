@@ -77,3 +77,13 @@ export function drawAxis(c,v){
  }
  return l;
 }
+
+
+// Automatic sizing prioritizes the available width when the agenda is closed.
+export function plannerDisplayWidth({width,height,ratio,solo,displayMode,narrow,readableWidth}){
+ const fitted=Math.min(width,height*ratio);
+ if(displayMode==='whole')return fitted;
+ const base=solo?width:fitted;
+ if(displayMode==='auto'&&!narrow)return base;
+ return Math.max(base,readableWidth);
+}
