@@ -298,7 +298,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc26'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc27'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -330,11 +330,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc26')
+      const mod=await import('./outlook.mjs?v=rc27')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc26')
+      const {openPlanner}=await import('./planner.mjs?v=rc27')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -381,7 +381,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc26')
+      const {openCalendar}=await import('./calendar.mjs?v=rc27')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -3029,7 +3029,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc26')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc27')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3072,7 +3072,7 @@
     const tabs=document.createElement('div');tabs.className='recognition-tabs';tabs.setAttribute('aria-label','認識画面');
     for(const [id,label] of [['tab-handwriting','手書き文字認識'],['tab-audio','音声文字起こし']]){const b=$(id);b.textContent=label;b.className='recognition-tab';tabs.append(b);}
     const history=document.querySelector('.history-actions');history.before(tabs);
-    for(const [id,label] of [['undo-btn','戻る'],['redo-btn','進む']]){const b=$(id),icon=document.createElement('span'),text=document.createElement('small');icon.className='history-arrow';icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(id==='undo-btn'?'M20 16 A8 8 0 0 0 4 16 M4 16 L4 10 M4 16 L10 16':'M4 16 A8 8 0 0 1 20 16 M20 16 L20 10 M20 16 L14 16')+'"/></svg>';text.textContent=label;b.replaceChildren(icon,text);b.setAttribute('aria-label',label);}
+    for(const [id,label,caption] of [['undo-btn','元に戻す','BACK'],['redo-btn','やり直す','FWD']]){const b=$(id),icon=document.createElement('span'),text=document.createElement('small');b.classList.add('history-control');icon.className='history-arrow';icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><g'+(id==='redo-btn'?' transform="translate(24 0) scale(-1 1)"':'')+'><path d="M6 9h9a6 6 0 0 1 0 12H7" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"/><path d="M9 2.5 1.5 9 9 15.5Z" fill="currentColor" stroke="none"/></g></svg>';text.textContent=caption;text.setAttribute('aria-hidden','true');b.replaceChildren(icon,text);b.setAttribute('aria-label',label);b.title=label+(id==='undo-btn'?'（Ctrl/⌘+Z）':'（Ctrl/⌘+Shift+Z）');}
     const settings=$('settings-dialog').querySelector('.dialog-body');const advanced=document.createElement('details');advanced.className='settings-section';const summary=document.createElement('summary');summary.textContent='文字認識の詳細・端末内OCR';advanced.append(summary,$('ocr-panel'),$('recognize-page'));settings.append(advanced);
     $('handwriting-panel').insertBefore($('ocr-progress'),$('handwriting-results'));$('ocr-progress').after($('ocr-cancel'));
     $('audio-settings').hidden=true;$('audio-ready-state').hidden=true;
@@ -3729,7 +3729,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc26').then(mod=>{
+    void import('./outlook.mjs?v=rc27').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

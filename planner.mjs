@@ -1,8 +1,8 @@
-import {drawAxis} from './planner-layout.mjs?v=rc26'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc26'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc26'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc26'
-import {chooseDriveICS} from './planner-drive.mjs?v=rc26'
+import {drawAxis} from './planner-layout.mjs?v=rc27'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc27'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc27'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc27'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc27'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -17,6 +17,42 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner[open]{display:flex;flex-direction:column}
  #tt-planner header,#tt-planner footer,#tt-planner .pack{display:flex;align-items:center;gap:5px}
  #tt-planner header,#tt-planner footer{position:relative;flex:none;padding:6px 10px;background:#fff;border-bottom:1px solid #cbd9e2;flex-wrap:wrap;gap:6px 12px}
+ #tt-planner header{flex-wrap:nowrap;gap:8px;min-height:44px}
+ #tt-planner header>.pack{flex:none;gap:4px}
+ #tt-planner #planner-title{flex:none;white-space:nowrap}
+ #tt-planner .date-nav input{width:124px;box-sizing:border-box}
+ #tt-planner .date-nav #prev,#tt-planner .date-nav #next{width:30px;padding-inline:0;font-size:19px}
+ #tt-planner #view-mode{width:130px;font-weight:600;background:#edf3f8;border-color:#b6cbd8}
+ #tt-planner #memoMode{width:88px}#tt-planner #axisMode{width:83px}#tt-planner #weekMode{width:87px}
+ #tt-planner .header-actions{margin-left:auto}
+ #tt-planner .view-controls{padding-inline-start:7px;border-left:1px solid #dbe4eb}
+ @media(max-width:1150px) and (min-width:740px){
+  #tt-planner header{gap:5px;padding:5px 6px}
+  #tt-planner header>.pack{gap:3px}
+  #tt-planner header button,#tt-planner header select,#tt-planner header input[type=date]{font-size:12px;padding:4px 6px;min-height:32px}
+  #tt-planner .date-nav input{width:109px}
+  #tt-planner .date-nav #prev,#tt-planner .date-nav #next{width:25px;font-size:18px}
+  #tt-planner #view-mode{width:111px}
+  #tt-planner #memoMode{width:74px}#tt-planner #axisMode{width:70px}#tt-planner #weekMode{width:70px}
+  #tt-planner .view-controls{padding-inline-start:4px}
+ }
+ @media(max-width:850px) and (min-width:740px){
+  #tt-planner #planner-title{display:none}
+  #tt-planner header>.pack{gap:2px}#tt-planner header{gap:3px}
+  #tt-planner .date-nav input{width:103px}
+  #tt-planner #view-mode{width:104px}
+  #tt-planner #memoMode{width:70px}#tt-planner #axisMode{width:65px}#tt-planner #weekMode{width:62px}
+  #tt-planner header button{padding-inline:4px}
+ }
+ @media(max-width:739px){
+  #tt-planner header{flex-wrap:wrap;gap:4px;padding:4px 5px}
+  #tt-planner #planner-title{display:none}
+  #tt-planner .date-nav input{width:110px}
+  #tt-planner #view-mode{width:112px}
+  #tt-planner .view-controls{padding:0;border:0;gap:3px}
+  #tt-planner #memoMode{width:73px}#tt-planner #axisMode{width:70px}#tt-planner #weekMode{width:69px}
+  #tt-planner .header-actions{margin-left:auto;gap:3px}
+ }
  #tt-planner footer{border-top:1px solid #cbd9e2;border-bottom:none;justify-content:flex-end;padding:3px 10px max(3px,env(safe-area-inset-bottom))}
  #tt-planner button,#tt-planner input[type=date],#tt-planner select{background:white;border:1px solid #c9d8e3;border-radius:6px;padding:5px 9px;color:inherit;font:inherit;cursor:pointer;min-height:32px;white-space:nowrap}
  #tt-planner button:hover{background:#e6eff6}
@@ -35,14 +71,24 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner .ics-source{display:grid;gap:2px;background:#f1f6fa;border-radius:7px;padding:7px 9px;overflow-wrap:anywhere;font-size:12px}
  #tt-planner .ics-source strong{font-size:13px;color:#213a55}
  #tt-planner .ics-import{display:grid;gap:6px;border-top:1px solid #dbe6ed;padding-top:8px}
- #tt-planner #import-kind{width:100%;font-weight:600}
- #tt-planner #delta-start{padding:5px;border:1px solid #c9d8e3;border-radius:5px}
+ #tt-planner #import-choices{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+ #tt-planner #import-choices button{padding:10px 8px;white-space:normal;display:grid;gap:3px;text-align:left;min-height:60px;font-weight:700}
+ #tt-planner #import-choices small{font-size:11px;font-weight:400;line-height:1.35}
+ #tt-planner #import-choices [data-import=base]{border-color:#b99460;background:#fff8ed;color:#725020}
+ #tt-planner #import-choices [data-import=delta]{border-color:#7caccb;background:#eef7fd;color:#20577a}
+ #tt-planner #import-choices [data-import].active{color:white;background:#213a55;border-color:#213a55}
+ #tt-planner #import-choices [data-import=base].active{background:#85612e;border-color:#85612e}
+ #tt-planner #import-actions:not([hidden]){display:grid;gap:6px;background:#f6f9fb;border:1px solid #d3e0e8;padding:9px;border-radius:8px}
+ #tt-planner #import-actions[hidden]{display:none}
+ #tt-planner #import-actions button{text-align:left;white-space:normal;padding:8px}
+ #tt-planner #import-actions button:disabled{opacity:.52;cursor:default}
+ #tt-planner .import-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+ #tt-planner #import-warning{font-size:12px;color:#5c7081}
+ #tt-planner #planner-undo.history-control{min-width:35px;width:38px;padding:2px 4px;min-height:38px}
+ #tt-planner #planner-undo.history-control .history-arrow svg{width:22px;height:22px}
  #tt-planner #options output{overflow-wrap:anywhere;font-size:12px}
 
  #tt-planner #period{margin-right:auto;color:#47647c;font-size:13px}
- #tt-planner .group{display:flex;border-radius:7px;background:#edf3f8;padding:2px}
- #tt-planner .group button{border:0;background:transparent}
- #tt-planner .group button.active{background:#213a55}
  #tt-planner #minus,#tt-planner #plus{font-size:18px;line-height:1;padding:3px 10px}
  #tt-planner #zoom{min-width:70px}
  @media(max-width:900px){
@@ -52,7 +98,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner aside{position:absolute;right:0;top:0;bottom:0;width:min(330px,90vw);box-shadow:-5px 0 15px #213a5520}
  #tt-planner #period{display:none}#tt-planner .scroll{scrollbar-gutter:auto}
  #tt-planner .pack{gap:3px}#tt-planner footer{justify-content:space-between}}
- @media(max-width:520px){#tt-planner header strong{display:none}#tt-planner .group{order:3}#tt-planner #write{max-width:112px;overflow:hidden;text-overflow:ellipsis}}
+
  #tt-planner .planner-ink{position:absolute;inset:0;width:100%;height:100%;z-index:2}
  #tt-planner #ruled{position:absolute;inset:0;pointer-events:none;z-index:3}
  #tt-planner #ruled textarea{pointer-events:auto}
@@ -66,8 +112,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner .scroll{touch-action:pan-x pan-y}
  @media(max-width:700px){
   #tt-planner header{gap:3px;padding:4px 5px}
-  #tt-planner header .pack,#tt-planner .group{max-width:100%;gap:3px}
-  #tt-planner header .pack:first-of-type{flex:1 1 auto}
+  #tt-planner header .pack{max-width:100%;gap:3px}
   #tt-planner header button,#tt-planner header select{font-size:12px;padding:4px 6px;min-height:30px}
   #tt-planner #edit-tools{flex-wrap:nowrap!important;overflow-x:auto;padding:4px!important;scrollbar-width:thin}
   #tt-planner #edit-tools>*{flex:none}#tt-planner #edit-status{min-width:86px;max-width:150px;white-space:normal}
@@ -83,32 +128,47 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner textarea:focus{outline:1px solid #6796b2;background:#fffbed99}
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
  @media print{#tt-planner{display:none!important}}</style>
- <header><strong>手帳</strong><div class="pack"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31"></div>
- <div class="group"><button data-t="M1">月</button><button data-t="W8">週</button><button id="legacy-week" hidden title="以前の手帳をそのまま開く">旧週</button><button data-t="W1">週間時間割</button><button data-t="T1">3日</button><button data-t="D1">1日</button></div>
- <div class="pack"><select id="memoMode" aria-label="メモ表示"><option value="on">見開き</option><option value="off">メモなし</option></select><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示（日付↓）</option><option value="h">横表示（日付→）</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">稼働日（月〜金）</option></select></div>
- <div class="pack" style="margin-left:auto"><button id="list">予定一覧</button><button id="ics">ICS ▾</button><button id="write" title="保存した用紙を通常のメモ編集画面で開く">用紙を開く</button><button id="close">戻る</button></div>
+ <header><strong id="planner-title">手帳</strong><div class="pack date-nav"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31" aria-label="表示日"></div>
+ <select id="view-mode" aria-label="手帳の種類" title="週間手帳・時間割・月・日・以前の週用紙を切り替え"><option value="W8">週間手帳</option><option value="W1">週間時間割</option><option value="M1">月間</option><option value="T1">3日間</option><option value="D1">1日</option><option id="legacy-week" value="legacy" hidden disabled>旧週用紙</option></select>
+ <div class="pack view-controls"><select id="memoMode" aria-label="メモ表示"><option value="on">見開き</option><option value="off">メモなし</option></select><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示</option><option value="h">横表示</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">平日</option></select></div>
+ <div class="pack header-actions"><button id="list">予定一覧</button><button id="ics" aria-expanded="false" aria-controls="options">ICS ▾</button><button id="write" title="通常のメモ編集画面で用紙を開く（詳細な編集・ページ追加など）">詳細編集</button><button id="close" title="手帳を閉じて一覧・メモに戻る">戻る</button></div>
  <div id="options" hidden>
  <div class="ics-source"><strong>ベース</strong><span id="base-info">未読込</span></div>
  <div class="ics-source"><strong>差分（直近の更新）</strong><span id="delta-info">未読込</span></div>
- <div class="ics-import"><label>更新方式<select id="import-kind"><option value="base">ベース更新・全件置換</option><option value="delta">差分更新・日付範囲を自動判定</option></select></label>
+ <div class="ics-import"><div id="import-choices" aria-label="ICS更新方式"><button type="button" data-import="base" aria-pressed="false">ベース更新<small>全予定を差し替え</small></button><button type="button" data-import="delta" aria-pressed="false">差分更新<small>対象日だけ差し替え</small></button></div>
+ <div id="import-actions" hidden><div class="import-heading"><strong id="import-title"></strong><button id="import-reset" type="button" aria-label="更新方式を選び直す">取消</button></div><span id="import-warning"></span>
  <label><input type="checkbox" id="include-cancelled"> キャンセル済み予定も取り込む</label>
- <button id="pick">端末からICSを選択</button><button id="drive-ics">Google Driveから選択</button><input id="ics-file" type="file" accept=".ics,text/calendar" hidden><button id="again">前回のファイルを再読込</button></div>
- <button id="clear">予定を消去</button><label><input type="checkbox"> 件名（非公開を含む）</label><output role="status"></output>
- <small>ベースは選択したICSで全予定を置換します。差分は予定の最初の日から最後の日まで自動判定し、途中に予定がない日も含めて置換します。期間外の予定と過去の差分は保持します。新しいベースを読込むと差分履歴はリセットされます。非公開Driveに別々に同期します。</small></div></header>
+ <button id="pick">端末からICSを選択</button><button id="drive-ics">Google Driveから選択</button><button id="again">前回のファイルを再読込</button><small id="again-hint"></small></div><input id="ics-file" type="file" accept=".ics,text/calendar" hidden></div>
+ <label><input type="checkbox" id="ics-titles"> 件名（非公開を含む）</label><button id="clear">予定を消去</button><output role="status"></output></div></header>
  <div id="edit-tools" aria-label="手帳の入力ツール">
  <button data-mode="browse" title="予定の詳細・スクロール">閲覧</button><button data-mode="pen">ペン</button><button data-mode="pencil">鉛筆</button><button data-mode="marker">マーカー</button><button data-mode="erase">消しゴム</button><button data-mode="text" title="メモ欄または用紙をタップして文字入力">文字入力</button>
  <label class="pack">色 <input type="color" value="#213a55" aria-label="入力色"></label><label class="pack">太さ <select id="pen-size" aria-label="線の太さ"><option value="1">極細</option><option value="2">細</option><option value="3">3</option><option value="4" selected>標準</option><option value="6">6</option><option value="8">太</option><option value="12">極太</option></select></label>
  <select id="object-kind" aria-label="オブジェクト挿入"><option value="">オブジェクト ▾</option><option value="rect">四角</option><option value="ellipse">楕円</option><option value="line">直線</option><option value="arrow">矢印</option><option value="image">画像</option></select><input id="planner-image" type="file" accept="image/*" hidden>
- <button id="planner-undo" aria-label="元に戻す">↶</button><span id="edit-status" role="status"></span></div>
+ <button id="planner-undo" class="history-control" aria-label="元に戻す" title="直前の書き込みを元に戻す"><span class="history-arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h9a6 6 0 0 1 0 12H7" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"/><path d="M9 2.5 1.5 9 9 15.5Z" fill="currentColor" stroke="none"/></svg></span><small aria-hidden="true">BACK</small></button><span id="edit-status" role="status"></span></div>
  <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
  <footer><span id="period"></span><select id="display-mode" aria-label="表示幅"><option value="auto">表示幅・自動</option><option value="whole">全体表示</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
- const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('label input[type=checkbox]:not(#include-cancelled)')
+ const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
  let pair,name,busy=false,hits=[],spec,activeLayout=null
- const importKind=q('#import-kind'),cancelled=q('#include-cancelled')
- function importState(){q('#again').hidden=!(importKind.value==='delta'?api.deltaHandle:api.handle)}
- importKind.onchange=importState
+ let importKind=null,pickerContext=null;
+ const cancelled=q('#include-cancelled'),importActions=q('#import-actions'),importChoices=[...d.querySelectorAll('[data-import]')];
+ const previousSource=kind=>kind==='delta'?api.deltaHandle:kind==='base'?api.handle:null;
+ function importState(){
+  importActions.hidden=!importKind;
+  for(const b of importChoices){const selected=b.dataset.import===importKind;b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected))}
+  if(!importKind)return;
+  const base=importKind==='base',source=previousSource(importKind);
+  q('#import-title').textContent=base?'ベース更新：ファイル選択':'差分更新：ファイル選択';
+  q('#import-warning').textContent=base?'全予定を置換し、差分履歴をリセットします。':'ICS内の最初の日から最後の日まで（空白日を含む）を置換します。';
+  q('#again').disabled=!source;
+  q('#again-hint').textContent=source?'': '再読込できる参照がこの端末にありません。ファイルを選択してください。';
+ }
+ function chooseImport(kind){importKind=kind;cancelled.checked=false;importState();if(kind==='delta'&&!api.baseRecord)report('先にベースICSを読み込んでください');else report('')}
+ for(const b of importChoices)b.onclick=()=>chooseImport(b.dataset.import);
+ q('#import-reset').onclick=()=>chooseImport(null);
+ function setOptions(open){opts.hidden=!open;q('#ics').setAttribute('aria-expanded',String(open));if(open){chooseImport(null);sourceInfo()}else{importKind=null;importState()}}
+ function importContext(){return importKind?{kind:importKind,includeCancelled:cancelled.checked}:null}
  titles.checked=api.titles
  const spread=q('.spread'),ruled=q('#ruled')
  const editor=attachPlannerEditor(d,spread,c,ruled,bridge)
@@ -174,8 +234,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  }
  listState(small)
  q('#list').onclick=()=>listState(!section.classList.contains('solo'))
- q('#ics').onclick=()=>{opts.hidden=!opts.hidden;if(!opts.hidden){sourceInfo();importState()}}
- d.addEventListener('pointerdown',e=>{if(!opts.contains(e.target)&&e.target!==q('#ics'))opts.hidden=true})
+ q('#ics').onclick=()=>setOptions(opts.hidden);
+ d.addEventListener('pointerdown',e=>{if(!busy&&!opts.hidden&&!opts.contains(e.target)&&!e.target.closest('#ics'))setOptions(false)})
  const font=q('#size')
  font.value=String(eventScale())
  function agendaSize(){d.style.setProperty('--agenda-size',14*Number(font.value)+'px')}
@@ -195,10 +255,10 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   q('#ics').title=[base?'ベース: '+detail(base):'ベース未読込',delta?'差分: '+detail(delta):'差分なし'].join('\n');
  }
 
- const memoMode=q('#memoMode'),weekMode=q('#weekMode'),axisMode=q('#axisMode');axisMode.value=axis
+ const viewMode=q('#view-mode'),memoMode=q('#memoMode'),weekMode=q('#weekMode'),axisMode=q('#axisMode');axisMode.value=axis
  memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7'
  memoMode.onchange=weekMode.onchange=axisMode.onchange=()=>{
-  if(valid()&&!editor.active()){
+  if(valid()&&!editor.active()&&!busy){
    noMemo=memoMode.value==='off';weekdays=weekMode.value==='5';if(axis!==axisMode.value){axis=axisMode.value;oldWeek=false;legacyOther=false}
    try{globalThis.TTStorage?.setItem('tt_view_memo',memoMode.value);globalThis.TTStorage?.setItem('tt_view_days',weekMode.value);globalThis.TTStorage?.setItem('tt_view_axis',axis)}catch{}
    show()
@@ -208,19 +268,20 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   const work=weekdays&&['W8','W1'].includes(t)
   weekMode.hidden=!['W8','W1'].includes(t)
   date.value=raw
-  for(const b of d.querySelectorAll('[data-t]'))b.classList.toggle('active',b.dataset.t===t&&!(t==='W8'&&oldWeek))
   pair=range(t,raw,1)[0];
   const monday=iso(pair[0]),legacy=q('#legacy-week'),hasLegacy=saved.has('W9-'+monday+'.png')||saved.has('W8-'+monday+'.png')||!!bridge.find('W9-'+monday+'.png')||!!bridge.find('W8-'+monday+'.png');
-  legacy.hidden=t!=='W8'||!hasLegacy||axis==='h';
-  legacy.classList.toggle('active',oldWeek);
+  const weekMonday=iso(range('W8',raw,1)[0][0]),hasOld=saved.has('W9-'+weekMonday+'.png')||saved.has('W8-'+weekMonday+'.png')||!!bridge.find('W9-'+weekMonday+'.png')||!!bridge.find('W8-'+weekMonday+'.png');
+  legacy.hidden=!hasOld;legacy.disabled=!hasOld;
   if(oldWeek&&t==='W8'&&!hasLegacy)oldWeek=false;
+  if(![...viewMode.options].some(o=>o.value===t)&&!oldWeek){const extra=document.createElement('option');extra.value=t;extra.textContent='保存済み用紙';extra.dataset.oldFormat='true';viewMode.append(extra)}
+  for(const extra of viewMode.querySelectorAll('[data-old-format]'))if(extra.value!==t)extra.remove();
+  viewMode.value=t==='W8'&&oldWeek?'legacy':t;
   oldOriginal=oldWeek&&!saved.has('W9-'+monday+'.png')&&!bridge.find('W9-'+monday+'.png')&&(saved.has('W8-'+monday+'.png')||!!bridge.find('W8-'+monday+'.png'));
   name=(t==='W8'?(oldWeek?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+monday+'.png'
   if(work){pair[1]=new Date(+pair[0]+4*86400000);if(raw>iso(pair[1]))date.value=raw=iso(pair[0])}
   const useAxis=axis==='h'||t!=='W8'&&!legacyOther,extra=!useAxis&&!noMemo&&['W1','T1','D1','M1'].includes(t)
   const suffix=(useAxis?[work?'work':'',noMemo?'nomemo':'spread','axis-'+axis]:[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?raw:'']).filter(Boolean).join('-')
   if(suffix)name=name.replace(/\.png$/,'-'+suffix+'.png')
-  q('#write').textContent='用紙を開く'
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
   q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
   ruled.replaceChildren();spread.classList.toggle('portrait',!useAxis&&!/^W[4568]$/.test(t));activeLayout=null;
@@ -285,32 +346,43 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
    }
   }catch(err){agenda.textContent=err.message}
  }
- async function load(h,f){
-  if(busy||!valid())return
-  opts.hidden=false;busy=true
-  try{
-   const kind=importKind.value;
-   if(kind==='delta'&&!api.baseRecord){report('先にベースを読み込んでください');return}
-   if(await api.loadFile(h?await h.getFile():f,h,report,kind,{includeCancelled:cancelled.checked})){busy=false;if(valid())show()}
+ async function sourceFile(ref){
+  if(ref?.kind==='drive')return readDriveICS(ref.id);
+  if(!ref?.getFile)throw Error('前回のファイルにアクセスできません。再選択してください');
+  if(ref.queryPermission&&ref.requestPermission&&await ref.queryPermission({mode:'read'})!=='granted'){
+   if(await ref.requestPermission({mode:'read'})!=='granted')throw Error('ファイルの読取許可が必要です');
   }
-  catch{report('ファイルを再選択してください')}
-  finally{busy=false}
+  return ref.getFile()
+ }
+ async function load(h,f,context=importContext()){
+  if(busy||!valid()||!context){if(!context){setOptions(true);report('先に「ベース更新」または「差分更新」を選択してください')}return}
+  opts.hidden=false;q('#ics').setAttribute('aria-expanded','true');busy=true;
+  try{
+   const {kind,includeCancelled}=context;
+   if(kind==='delta'&&!api.baseRecord){report('先にベースICSを読み込んでください');return}
+   const input=f||await sourceFile(h);
+   if(!input)return;
+   const ref=h|| (input.ttDriveId?{kind:'drive',id:input.ttDriveId}:null);
+   if(await api.loadFile(input,ref,report,kind,{includeCancelled})){busy=false;if(valid())show();chooseImport(null);report('更新しました ／ '+api.info)}
+  }catch(e){report(e.message||'ファイルを再選択してください')}
+  finally{busy=false;importState()}
  }
  q('#pick').onclick=async()=>{
-  if(!window.showOpenFilePicker)return file.click()
-  try{const [h]=await window.showOpenFilePicker({id:'ttcalendar',types:[{description:'予定表',accept:{'text/calendar':['.ics']}}]});await load(h)}
-  catch(e){if(e.name!=='AbortError')file.click()}
+  const context=importContext();if(!context)return;
+  if(!window.showOpenFilePicker){pickerContext=context;file.click();return}
+  try{const [h]=await window.showOpenFilePicker({id:context.kind==='delta'?'ttcalendar-delta':'ttcalendar-base',types:[{description:'予定表',accept:{'text/calendar':['.ics']}}]});await load(h,null,context)}
+  catch(e){if(e.name!=='AbortError'){pickerContext=context;file.click()}}
  }
- file.onchange=()=>{if(file.files.length)load(null,file.files[0]);file.value=''}
+ file.onchange=()=>{const f=file.files[0],context=pickerContext;pickerContext=null;file.value='';if(f&&context)load(null,f,context)}
  q('#drive-ics').onclick=async()=>{
-  if(busy||!valid())return;busy=true;opts.hidden=false;report('Googleの読み取り認証を待っています…')
-  try{const f=await chooseDriveICS();busy=false;if(f)await load(null,f);else report(api.info||'ICS未読込')}
+  const context=importContext();if(busy||!valid()||!context)return;busy=true;opts.hidden=false;report('Googleの読み取り認証を待っています…')
+  try{const f=await chooseDriveICS();busy=false;if(f)await load(null,f,context);else report(api.info||'ICS未読込')}
   catch(e){report(e.message);busy=false}
  }
- q('#again').onclick=()=>load(importKind.value==='delta'?api.deltaHandle:api.handle)
- q('#clear').onclick=async()=>{if(!busy){await api.forget();titles.checked=api.titles;show()}}
+ q('#again').onclick=()=>{const context=importContext(),ref=previousSource(context?.kind);if(context&&ref)load(ref,null,context)};
+ q('#clear').onclick=async()=>{if(!busy){await api.forget();titles.checked=api.titles;chooseImport(null);show()}}
  d.ondragover=e=>{e.preventDefault();e.stopPropagation()}
- d.ondrop=e=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer.files.length)load(null,e.dataTransfer.files[0])}
+ d.ondrop=e=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer.files.length){if(!importContext()){setOptions(true);report('更新方式を選び、もう一度ファイルをドロップしてください')}else load(null,e.dataTransfer.files[0])}}
  c.onclick=e=>{
   if(e.pointerType==='pen'||editor.active())return
   const box=c.getBoundingClientRect(),scale=Math.min(box.width/c.width,box.height/c.height)
@@ -337,16 +409,21 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   go(day)
  }
  titles.onchange=()=>{api.titles=titles.checked;show()}
- for(const b of d.querySelectorAll('[data-t]'))b.onclick=()=>{t=b.dataset.t;oldWeek=false;legacyOther=false;show()}
- q('#legacy-week').onclick=()=>{oldWeek=!oldWeek;axis='v';axisMode.value=axis;show()}
+ viewMode.onchange=()=>{
+  if(!valid()||editor.active()||busy){viewMode.value=t==='W8'&&oldWeek?'legacy':t;return}
+  const next=viewMode.value;oldWeek=next==='legacy';
+  t=oldWeek?'W8':next;legacyOther=false;
+  if(oldWeek){axis='v';axisMode.value=axis;weekdays=false;weekMode.value='7';noMemo=false;memoMode.value='on'}
+  show()
+ }
  function go(s){if(s>='1001-01-01'&&s<='9998-12-31')raw=s;show()}
- date.onchange=()=>{if(valid()&&!editor.active())go(date.value);else date.value=raw}
+ date.onchange=()=>{if(valid()&&!editor.active()&&!busy)go(date.value);else date.value=raw}
  q('#today').onclick=()=>go(today())
  for(const n of [-1,1])q(n<0?'#prev':'#next').onclick=()=>{
   const x=new Date(pair[0]);if(t[0]==='M')x.setUTCMonth(x.getUTCMonth()+n);else x.setUTCDate(x.getUTCDate()+n*({W:7,T:3,D:1}[t[0]]));go(iso(x))
  }
- q('#write').onclick=async()=>{if(!busy){busy=true;try{await bridge.ensure(spec);d.close();api.reveal();await write(t,raw,name)}catch(e){report(e.message);opts.hidden=false}finally{busy=false}}}
- d.oncancel=e=>{if(!opts.hidden){opts.hidden=true;e.preventDefault()}else if(busy||!valid()||editor.active())e.preventDefault()}
+ q('#write').onclick=async()=>{if(!busy){busy=true;try{await bridge.ensure(spec);d.close();api.reveal();await write(t,raw,name)}catch(e){setOptions(true);report(e.message)}finally{busy=false}}}
+ d.oncancel=e=>{if(!opts.hidden&&!busy){setOptions(false);e.preventDefault()}else if(busy||!valid()||editor.active())e.preventDefault()}
  q('#close').onclick=()=>{if(!busy)d.close()}
  d.onclose=()=>{observer.disconnect();clearTimeout(refreshTimer);window.removeEventListener('tt-calendar-status',cloudStatus);window.removeEventListener('tt-calendar-change',refreshFromCloud);window.removeEventListener('tt-planner-notes',refreshFromCloud);d.remove()}
  if(!initial){raw=today();t='W8'}

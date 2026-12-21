@@ -1,6 +1,6 @@
-import {axisLayout} from './planner-layout.mjs?v=rc26'
-import {weeklyLayout} from './calendar.mjs?v=rc26'
-import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc26'
+import {axisLayout} from './planner-layout.mjs?v=rc27'
+import {weeklyLayout} from './calendar.mjs?v=rc27'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc27'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -203,10 +203,13 @@ function calendarDB(value,recordKey='ics'){
   req.onupgradeneeded=()=>req.result.createObjectStore('local')
   req.onerror=()=>reject(req.error)
   req.onsuccess=()=>{
-   const db=req.result,tx=db.transaction('local',value===undefined?'readonly':'readwrite'),store=tx.objectStore('local')
-   const op=value===undefined?store.get(recordKey):value===null?store.delete(recordKey):store.put(value,recordKey)
-   tx.oncomplete=()=>{db.close();resolve(op.result)}
-   tx.onabort=()=>{db.close();reject(tx.error)}
+   const db=req.result;
+   try{
+    const tx=db.transaction('local',value===undefined?'readonly':'readwrite'),store=tx.objectStore('local');
+    const op=value===undefined?store.get(recordKey):value===null?store.delete(recordKey):store.put(value,recordKey);
+    tx.oncomplete=()=>{db.close();resolve(op.result)};
+    tx.onabort=()=>{db.close();reject(tx.error)};
+   }catch(e){db.close();reject(e)}
   }
  })
 }
@@ -249,14 +252,14 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc26')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc27')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
    const base=restoreCalendar(next.data),delta=activeCalendarDelta(next,deltaRecord)?restoreCalendar(deltaRecord.data):null;
    session={local:combinedCalendar(base,delta,deltaRecord?.coverage,delta?(deltaRecord.history||[]).map(x=>({coverage:x.coverage,source:restoreCalendar(x.data)})):[]),until:Infinity};enabled=true;loadedAt=next.stamp;if(updateTitles)titles.checked=!!next.titles;key='';render(true)
   }
-  if(resetHandle)handle=null;
+  if(resetHandle){handle=null;deltaHandle=null;}
   change()
  }
  function makeRecord(data,deleted=false,slot='current',meta={}){
@@ -326,7 +329,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc26')
+   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc27')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -343,11 +346,13 @@ export function setup(getPage,getGeometry,button){
     if(!confirm('差分更新：'+from+' ～ '+to+' の予定を置き換えます。期間内の予定がない日も置換します。'+(coverage.unbounded?' 終了日未設定の繰り返し予定はこの期間内のみ適用します。':'')+' よろしいですか？')){report('差分更新を取り消しました');return}
     meta.coverage={from:coverage.from,to:coverage.to};meta.baseMutationId=record.mutationId;
     meta.history=activeCalendarDelta(record,deltaRecord)?retainedDeltas(deltaRecord,coverage):[];
-   }else if(!local.total&&!confirm('予定が0件のベースICSで、全予定を置き換えますか？'))return;
+   }else if(!confirm('ベース更新：'+file.name+' の予定で全予定を差し替え、差分更新履歴をリセットします。'+(!local.total?' 予定は0件です。':'')+' よろしいですか？')){report('ベース更新を取り消しました');return}
    const next=makeRecord(local.data,false,slot,meta)
    if(globalThis.indexedDB)await saveRecord(next,undefined,slot);else if(slot==='delta')deltaRecord=next;else record=next;
    if(id!==version)return
    if(slot==='delta')deltaHandle=h;else{handle=h;deltaHandle=null}
+   // Previous-file references belong only to the local device, never the synchronized payload.
+   if(globalThis.indexedDB)try{await calendarDB(h?{ref:h,mutationId:next.mutationId}:null,storageKey(slot)+'-source');if(slot==='current')await calendarDB(null,storageKey('delta')+'-source')}catch{}
    await showRecord(record,false,slot==='current');feedback.textContent='';direct.open=false;change()
    if(globalThis.indexedDB)void syncCalendar(true)
    return true
@@ -375,7 +380,7 @@ export function setup(getPage,getGeometry,button){
   }
  }
  function clear(){hits.length=0;job?.abort();job=null;clearTimeout(timer);items=[];layer.width=1;layer.height=1;rows.replaceChildren()}
- function stop(msg='切断しました'){version++;handle=null;loadedAt="";feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
+ function stop(msg='切断しました'){version++;handle=null;deltaHandle=null;loadedAt="";feedback.textContent='';clearTimeout(expiry);session=null;enabled=false;titles.checked=false;key='';clear();update(msg)}
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
   if(!enabled||!v||!items.length||document.hidden)return
@@ -437,7 +442,7 @@ export function setup(getPage,getGeometry,button){
   if(!globalThis.indexedDB){stop();return}
   if(!confirm('同期する全端末の現在の予定表を消去しますか？ 手書き・文字メモとDriveの更新履歴は残ります。'))return
   try{
-   const next=makeRecord(null,true);await saveRecord(next);stop('予定を消去しました');change();void syncCalendar(true)
+   const next=makeRecord(null,true);await saveRecord(next);try{await Promise.all([calendarDB(null,storageKey('current')+'-source'),calendarDB(null,storageKey('delta')+'-source')])}catch{}stop('予定を消去しました');change();void syncCalendar(true)
   }catch{alert('消去できませんでした')}
  }
  async function restore(){
@@ -449,6 +454,11 @@ export function setup(getPage,getGeometry,button){
     if(!local||record)return
     // RC23 and older stored a structured-clone snapshot only on this browser.
     record={...local,pending:local.pending===true,updatedAt:local.updatedAt||Date.parse(local.stamp)||0,deleted:!!local.deleted};
+    try{
+     const [baseRef,deltaRef]=await Promise.all([calendarDB(undefined,storageKey('current')+'-source'),calendarDB(undefined,storageKey('delta')+'-source')]);
+     if(!record.deleted&&baseRef?.mutationId===record.mutationId)handle=baseRef.ref;
+     if(activeCalendarDelta(record,deltaRecord)&&deltaRef?.mutationId===deltaRecord.mutationId)deltaHandle=deltaRef.ref;
+    }catch{}
     if(!session&&!busy)await showRecord(record,false)
    }catch{publishStatus('端末の予定を復元できません。ICSを再選択してください')}
   })();

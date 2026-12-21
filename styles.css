@@ -1674,3 +1674,19 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .calendar-entry small{color:#52718e}
 .calendar-entry span{font-size:14px;line-height:1.6}
 @media(max-width:480px){.start-tabs button{font-size:14px;padding:7px 5px}.cal-views button{font-size:14px;padding:10px}}
+
+/* RC27 — consistent, directional edit-history controls in notes and planner. */
+.history-control{display:inline-flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:1px!important;line-height:1;color:#294960;font-weight:700}
+.history-control .history-arrow{display:flex;align-items:center;justify-content:center;line-height:1;}
+.history-control .history-arrow svg{display:block;width:24px;height:24px;overflow:visible}
+.history-control .history-arrow svg path{stroke-linejoin:round}
+.history-control .history-arrow svg path[fill="currentColor"]{fill:currentColor;stroke:none}
+.history-control small{display:block!important;font:700 8px/10px system-ui,sans-serif!important;letter-spacing:.035em;white-space:nowrap}
+.history-control:disabled{opacity:.42;cursor:default}
+#input-dock .history-actions .history-control{padding:2px 4px!important;gap:0!important}
+#input-dock .history-actions .history-control svg{width:20px;height:20px}
+@media(max-width:420px){
+ #input-dock .history-actions .history-control{min-width:28px;padding:1px!important}
+ #input-dock .history-actions .history-control svg{width:17px;height:17px}
+ #input-dock .history-actions .history-control small{font-size:7px!important;line-height:9px!important;letter-spacing:0}
+}

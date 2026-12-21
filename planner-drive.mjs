@@ -1,6 +1,6 @@
 // Separate, read-only Drive import. Never reuse or replace the appData sync token.
 const limit=128*1024*1024,api='https://www.googleapis.com/drive/v3/';
-export function chooseDriveICS(){
+function authorizeDriveICS(task){
  const clientId=globalThis.TTDrive?.state()?.clientId||globalThis.TTStorage?.getItem('drive_client');
  if(!clientId)return Promise.reject(Error('先にメモ一覧の「Drive設定」でGoogle OAuthクライアントIDを設定してください。ファイルアプリ経由でも読み込めます。'));
  if(!navigator.onLine||globalThis.SumiOffline?.localOnly)return Promise.reject(Error('通信停止を解除してオンラインにしてください。'));
@@ -8,11 +8,34 @@ export function chooseDriveICS(){
  return new Promise((resolve,reject)=>{
   const client=google.accounts.oauth2.initTokenClient({
    client_id:clientId,scope:'https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false,
-   callback:result=>{if(result.error||!result.access_token){reject(Error('Google Driveの読み取り認証が完了しませんでした。'));return}selectFile(result.access_token).then(resolve,reject)},
+   callback:result=>{if(result.error||!result.access_token){reject(Error('Google Driveの読み取り認証が完了しませんでした。'));return}task(result.access_token).then(resolve,reject)},
    error_callback:()=>reject(Error('Google認証画面を開けないか、閉じられました。ファイルアプリからも選択できます。'))
   });
   client.requestAccessToken({prompt:'select_account'});
  });
+}
+export function chooseDriveICS(){return authorizeDriveICS(selectFile)}
+export function readDriveICS(id){
+ if(typeof id!=='string'||!id||id.length>256)return Promise.reject(Error('前回のDriveファイルを確認できません'));
+ return authorizeDriveICS(async token=>{
+  const path='files/'+encodeURIComponent(id),meta=await driveGet(token,path,{fields:'id,name,size,trashed',supportsAllDrives:'true'}),file=await meta.json();
+  if(file.trashed||Number(file.size)>limit)throw Error('前回のファイルを読み込めません。再選択してください');
+  return downloadICS(token,file);
+ })
+}
+async function driveGet(token,path,params){
+ if(globalThis.SumiOffline?.localOnly)throw Error('通信停止中です。');
+ const res=await fetch(api+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
+ if(!res.ok)throw Error('Google Driveから取得できません（HTTP '+res.status+'）。認証・権限を確認してください。');
+ return res;
+}
+async function downloadICS(token,f){
+ const response=await driveGet(token,'files/'+encodeURIComponent(f.id),{alt:'media',supportsAllDrives:'true'});
+ if(Number(response.headers.get('Content-Length'))>limit)throw Error('ICSは128MBまでです。');
+ const blob=await response.blob();if(blob.size>limit)throw Error('ICSは128MBまでです。');
+ const file=new File([blob],/\.ics$/i.test(f.name)?f.name:f.name+'.ics',{type:'text/calendar'});
+ Object.defineProperty(file,'ttDriveId',{value:f.id});
+ return file;
 }
 async function selectFile(token){
  const headers={Authorization:'Bearer '+token};
@@ -40,10 +63,7 @@ async function selectFile(token){
     b.textContent=f.name+(f.modifiedTime?' ／ '+new Date(f.modifiedTime).toLocaleDateString('ja-JP'):'');
     b.disabled=busy||Number(f.size)>limit;
     b.onclick=async()=>{if(busy)return;busy=true;paint();status.textContent='取り込み中…';try{
-      const response=await get('files/'+encodeURIComponent(f.id),{alt:'media',supportsAllDrives:'true'});
-      const length=Number(response.headers.get('Content-Length'));if(length>limit)throw Error('ICSは128MBまでです。');
-      const blob=await response.blob();if(blob.size>limit)throw Error('ICSは128MBまでです。');
-      finish(new File([blob],/\.ics$/i.test(f.name)?f.name:f.name+'.ics',{type:'text/calendar'}));
+      finish(await downloadICS(token,f));
      }catch(e){busy=false;status.textContent=e.message;paint()}};
     list.append(b)
    }

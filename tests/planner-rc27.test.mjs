@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {readDriveICS} from '../planner-drive.mjs';
+import {snapshot} from '../ics.mjs';
+import {calendarPayload} from '../calendar-sync.mjs';
+const planner=readFileSync(new URL('../planner.mjs',import.meta.url),'utf8');
+const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+assert.match(planner,/data-import="base" aria-pressed="false"/);
+assert.match(planner,/data-import="delta" aria-pressed="false"/);
+assert.match(planner,/<div id="import-actions" hidden>/);
+assert.match(planner,/let importKind=null,pickerContext=null/);
+assert.match(planner,/const \{kind,includeCancelled\}=context/);
+assert.match(planner,/pickerContext=context;file.click\(\)/);
+assert.match(planner,/<select id="view-mode"[^>]*>.*週間手帳.*週間時間割.*旧週用紙/s);
+assert.match(planner,/#tt-planner header\{flex-wrap:nowrap/);
+assert.match(planner,/@media\(max-width:739px\)/);
+assert.match(planner,/M6 9h9a6 6 0 0 1 0 12H7/);
+assert.match(app,/M6 9h9a6 6 0 0 1 0 12H7/);
+assert.match(app,/\['redo-btn','やり直す','FWD'\]/);
+const data=snapshot('BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR',{allowEmpty:true}).data;
+const payload=calendarPayload({data,updatedAt:1,mutationId:'1',stamp:'x',sourceRef:{kind:'drive',id:'private-file-id'}});
+assert(!JSON.stringify(payload).includes('private-file-id'));
+// Re-reading a Drive source uses fresh metadata + read-only content, not a saved OAuth token.
+Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true});
+globalThis.TTDrive={state:()=>({clientId:'test-client'})};
+let scopes=[],calls=[];
+globalThis.google={accounts:{oauth2:{initTokenClient(options){scopes.push(options.scope);return {requestAccessToken(){options.callback({access_token:'test-token'})}}}}}};
+globalThis.fetch=async(url,opts)=>{
+ calls.push({url,auth:opts.headers.Authorization});
+ return url.includes('alt=media')?new Response('BEGIN:VCALENDAR\nEND:VCALENDAR'):new Response(JSON.stringify({id:'drive-file',name:'updated.ics',size:32}));
+};
+const f=await readDriveICS('drive-file');
+assert.equal(f.name,'updated.ics');assert.equal(f.ttDriveId,'drive-file');
+assert.equal(await f.text(),'BEGIN:VCALENDAR\nEND:VCALENDAR');
+assert.equal(scopes[0],'https://www.googleapis.com/auth/drive.readonly');
+assert.equal(calls.length,2);assert(calls.every(c=>c.auth==='Bearer test-token'));
+await assert.rejects(()=>readDriveICS(''));
+console.log('PASS: explicit import choice, compact view selector, matching history controls, private source references, fresh Drive file re-read.');

@@ -6,6 +6,8 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  const color=tools.querySelector('[type=color]'),size=tools.querySelector('#pen-size'),obj=tools.querySelector('#object-kind');
  const penPrefs={pen:{size:'4',color:'#213a55'},pencil:{size:'3',color:'#46505a'},marker:{size:'6',color:'#f6d34b'}};
  let mode='browse',spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],images=new Map(),loading=new Set(),frame=0;
+ const undoButton=tools.querySelector('#planner-undo');
+ const undoState=()=>{undoButton.disabled=busy||!undo.length};
  const say=t=>status.textContent=t;
  const active=()=>busy||!!pointer||!!textbox;
  function setMode(next){
@@ -46,20 +48,20 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   if(draft&&draft.mode!=='erase')bridge.drawStroke(ctx,stroke(p,draft));
  }
  function update(next){
-  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;if(changed){undo=[];images.clear();loading.clear()}d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
+  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;if(changed){undo=[];images.clear();loading.clear()}undoState();d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
   ink.width=base.width;ink.height=base.height;render();say('');setMode(mode);
  }
- function pushUndo(p,kind,id,value){undo.push({name:spec.name,pageId:p.id,kind,id,value});if(undo.length>40)undo.shift()}
+ function pushUndo(p,kind,id,value){undo.push({name:spec.name,pageId:p.id,kind,id,value});if(undo.length>40)undo.shift();undoState()}
  async function edit(fn){
   if(busy||!spec)return false;
-  busy=true;d.dataset.editPending='1';say('端末に保存中…');
+  busy=true;undoState();d.dataset.editPending='1';say('端末に保存中…');
   try{
    const pair=await bridge.ensure(spec),[n,p]=pair;d.dataset.plannerNote=n.id||'';
    await fn(n,p);
    await bridge.persist(n,p);
    say('端末保存済');render();return true;
   }catch(e){say('保存できません：'+(e.message||'再試行してください'));return false}
-  finally{busy=false;delete d.dataset.editPending}
+  finally{busy=false;undoState();delete d.dataset.editPending}
  }
  function newStroke(e){
   if(!spec||busy||textbox||e.button>0||(e.pointerType==='touch'&&mode!=='text'))return;
@@ -140,11 +142,11 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   const f=file.files[0];file.value='';if(!f||active())return;
   await edit(async(n,p)=>{if(p.objects.length>=60)throw Error('画像・表の上限です');const g=geom(p),result=await bridge.addImage(n,p,f,g);pushUndo(p,'objects',result.id)});
  };
- tools.querySelector('#planner-undo').onclick=async()=>{
+ undoButton.onclick=async()=>{
   if(active()||!undo.length)return;const u=undo.at(-1),p=page();if(!p||p.id!==u.pageId||u.name!==spec.name)return;
   const ok=await edit(async(n,p)=>{if(u.kind==='restore')p.strokes.push(...u.value);else if(u.kind==='text-update'){p.texts=p.texts.filter(t=>t.id!==u.id);p.texts.push(u.value)}else p[u.kind]=p[u.kind].filter(item=>item.id!==u.id)});
-  if(ok)undo.pop()
+  if(ok)undo.pop();undoState()
  };
- setMode('browse');
+ setMode('browse');undoState();
  return {update,active,render};
 }
