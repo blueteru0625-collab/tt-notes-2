@@ -1,5 +1,5 @@
 /* Native editable text: selection stays in the document while toolbar controls operate. */
-window.TTBodyRelease='tt-notes-2-rc25';
+window.TTBodyRelease='tt-notes-2-rc26';
 window.TTBody=(()=>{
  const C=window.SumiCanvas;let state=null;
  const windows=typeof navigator!=='undefined'&&/Windows/i.test(navigator.userAgent);

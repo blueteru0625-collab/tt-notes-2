@@ -14,9 +14,9 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   mode=next;
   for(const b of tools.querySelectorAll('[data-mode]')){b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
   ink.style.pointerEvents=mode==='browse'?'none':'auto';
-  ink.style.touchAction=mode==='browse'?'auto':'none';
+  ink.style.touchAction=['browse','text'].includes(mode)?'auto':'none';
   ink.style.cursor=mode==='text'?'text':mode==='erase'?'cell':'crosshair';
-  spread.classList.toggle('planner-marking',mode!=='browse');
+  spread.classList.toggle('planner-marking',!['browse','text'].includes(mode));
   obj.value=['rect','ellipse','line','arrow'].includes(mode)?mode:'';
  }
  function page(){return spec&&bridge.find(spec.name)?.[1]}
@@ -64,9 +64,8 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  function newStroke(e){
   if(!spec||busy||textbox||e.button>0||(e.pointerType==='touch'&&mode!=='text'))return;
   const chosen=mode==='browse'?(e.pointerType==='pen'?'pen':null):mode;
-  if(!chosen)return;
+  if(!chosen||chosen==='text')return;
   e.preventDefault();e.stopPropagation();
-  if(chosen==='text'){startText(getPoint(e));return}
   if(chosen==='image'){file.click();return}
   pointer=e.pointerId;d.dataset.editActive='1';try{ink.setPointerCapture?.(pointer)}catch{}
   draft={id:crypto.randomUUID(),mode:chosen,color:color.value,size:size.value,points:[getPoint(e)]};
@@ -75,6 +74,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  // Apple Pencil writes immediately even in browse mode. Finger remains usable for calendar navigation.
  base.addEventListener('pointerdown',e=>{if(mode==='browse'&&e.pointerType==='pen'&&!active()){ink.style.pointerEvents='auto';newStroke(e)}});
  ink.addEventListener('pointerdown',newStroke);
+ ink.addEventListener('click',e=>{if(mode==='text'&&spec&&!active()){e.preventDefault();e.stopPropagation();startText(getPoint(e))}});
  const move=e=>{
   if(e.pointerId!==pointer||!draft)return;
   e.preventDefault();
@@ -107,12 +107,20 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   const p=page(),g=geom(p),position=map(pt,g);
   let old=(p?.texts||[]).find(t=>!t.id.startsWith('tt-day-')&&t.id!==C.bodyId&&C.textBoxHit(t,position,ink.getContext('2d')));
   if(old)pt=[(old.x-g.x)/g.w,(old.y-g.y)/g.h,.5];
-  const a=document.createElement('textarea');textbox=a;d.dataset.editActive='1';a.className='planner-text-entry';a.setAttribute('aria-label','手帳に入力する文字');
-  a.style.cssText='position:absolute;z-index:6;left:'+Math.min(pt[0]*100,75)+'%;top:'+Math.min(pt[1]*100,87)+'%;width:25%;min-height:8%;padding:5px;border:1px solid #7197b5;background:#fffefa;color:'+color.value+';font-size:16px';
-  a.value=old?.text||'';spread.append(a);a.focus();
+  const box=document.createElement('div');box.className='planner-text-box';textbox=box;d.dataset.editActive='1';
+  const a=document.createElement('textarea');a.lang='ja';a.inputMode='text';a.maxLength=10000;a.setAttribute('aria-label','手帳に入力する文字');a.placeholder='ここに文字を入力';
+  a.style.color=color.value;a.dataset.noteId=d.dataset.plannerNote||'';
+  const width=Math.min(270,Math.max(180,spread.clientWidth*.25)),left=Math.max(0,Math.min(pt[0]*spread.clientWidth,spread.clientWidth-width-10)),top=Math.max(0,Math.min(pt[1]*spread.clientHeight,spread.clientHeight-125));
+  Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px'});
+  const actions=document.createElement('div');actions.className='text-actions';
+  for(const [key,label] of [['cancel','取消'],['save','保存']]){const b=document.createElement('button');b.type='button';b.dataset.textAction=key;b.textContent=label;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{if(key==='cancel')close();else finish()};actions.append(b)}
+  a.value=old?.text||'';box.append(a,actions);spread.append(box);a.focus({preventScroll:true});
+  let composing=false;a.oncompositionstart=()=>composing=true;a.oncompositionend=()=>composing=false;
+  function close(){textbox=null;delete d.dataset.editActive;box.remove();render()}
+
   let done=false;
   async function finish(){
-   if(done)return;done=true;
+   if(done||composing)return;done=true;
    const value=a.value;
    if(value!==(old?.text||'')){
     const ok=await edit(async(n,p)=>{
@@ -122,10 +130,9 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
     });
     if(!ok){done=false;a.focus();return}
    }
-   textbox=null;delete d.dataset.editActive;a.remove();render()
+   close()
   }
-  a.onblur=finish;
-  a.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Escape'){a.value=old?.text||'';a.blur()}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();a.blur()}};
+  a.onkeydown=e=>{e.stopPropagation();if(e.isComposing||composing)return;if(e.key==='Escape'){e.preventDefault();close()}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();finish()}};
  }
  for(const b of tools.querySelectorAll('[data-mode]'))b.onclick=()=>{if(!active())setMode(b.dataset.mode)};
  obj.onchange=()=>{const value=obj.value;if(active()){obj.value='';return}if(value==='image'){file.click();obj.value=''}else if(value)setMode(value)};

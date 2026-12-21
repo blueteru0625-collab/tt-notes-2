@@ -1,0 +1,79 @@
+// Shared logical geometry for alternate planner views. The paper stays 1600 × 1120,
+// independent of viewport width so the same ink coordinates survive device changes.
+const DAY=86400000,JST=32400000;
+export const axisWidth=1600,axisHeight=1120;
+export function axisLayout(v){
+ const {t,days,work,noMemo}=v,axis=v.axis==='h'?'h':'v',w=axisWidth,h=axisHeight;
+ const boxes=[],left=24,right=1576,top=140,bottom=1080;
+ const memo=(x,y,w,h)=>({x:x+7,y:y+23,w:w-14,h:Math.max(12,h-25),lines:Math.max(1,Math.floor((h-25)/27))});
+ const list=(j,x,y,w,h)=>{
+  const sh=noMemo?h:h*.60;
+  boxes.push({j,x,y,w,h,kind:'list',schedule:{x:x+5,y:y+27,w:w-10,h:Math.max(10,sh-30)},memo:noMemo?null:memo(x,y+sh,w,h-sh)});
+ };
+ if(t[0]==='M'&&axis==='h'){
+  const offset=v.offset||0,rows=Math.ceil((offset+days)/7),cw=(right-left)/7,rh=(bottom-top)/rows;
+  for(let j=0;j<days;j++){const k=j+offset;list(j,left+(k%7)*cw,top+Math.floor(k/7)*rh,cw,rh)}
+ }else if(t[0]==='M'){
+  const rh=(bottom-top)/days,split=noMemo?right:960;
+  for(let j=0;j<days;j++){
+   const y=top+j*rh;
+   boxes.push({j,x:left,y,w:right-left,h:rh,kind:'rowlist',schedule:{x:125,y:y+2,w:split-132,h:rh-4},memo:noMemo?null:{x:split+8,y:y+2,w:right-split-15,h:rh-4,lines:1}});
+  }
+ }else if(axis==='h'){
+  const start=t==='W1'||t==='T1'||t==='D1'?360:480,stop=t==='W1'||t==='T1'||t==='D1'?1320:1260;
+  const shared=t[0]==='W'&&!work&&days===7,cols=shared?6:days,cw=(right-80)/cols,sh=noMemo?bottom:top+(bottom-top)*.60;
+  for(let j=0;j<days;j++){
+   if(shared&&j>=5){const y=top+(j-5)*(bottom-top)/2;list(j,80+5*cw,y,cw,(bottom-top)/2);continue}
+   const x=80+j*cw;
+   boxes.push({j,x,y:top,w:cw,h:bottom-top,kind:'timeline',timeStart:start,timeStop:stop,
+    all:{x:x+4,y:top+31,w:cw-8,h:42},schedule:{x:x+4,y:top+76,w:cw-8,h:sh-top-76},
+    memo:noMemo?null:memo(x,sh,cw,bottom-sh)});
+  }
+ }else{
+  const shared=t[0]==='W'&&!work&&days===7,rows=shared?6:days,rh=(bottom-top)/rows,split=noMemo?right:960;
+  const start=t==='W1'||t==='T1'||t==='D1'?360:480,stop=t==='W1'||t==='T1'||t==='D1'?1320:1260;
+  for(let j=0;j<days;j++){
+   if(shared&&j>=5){
+    const x=left+(j-5)*(right-left)/2;
+    list(j,x,top+5*rh,(right-left)/2,rh);continue
+   }
+   const y=top+j*rh;
+   const unit=(split-90)/2.6;
+   const columns=[unit,unit,unit*.6].map((cw,k)=>({x:90+unit*k,y:y+10,w:cw-3,h:rh-15,start:start+(stop-start)*k/2.6,stop:start+(stop-start)*(k+(k===2?.6:1))/2.6}));
+   boxes.push({j,x:left,y,w:right-left,h:rh,kind:'bands',columns,all:{x:29,y:y+55,w:57,h:Math.max(10,rh-58)},memo:noMemo?null:{x:split+8,y:y+23,w:right-split-15,h:rh-26,lines:Math.max(1,Math.floor((rh-26)/27))}});
+  }
+ }
+ return {w,h,boxes,axis,hit(x,y){return boxes.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)?.j}};
+}
+export function drawAxis(c,v){
+ const l=axisLayout(v);c.width=l.w*2;c.height=l.h*2;
+ const ctx=c.getContext('2d');ctx.scale(2,2);
+ const navy='#203a54',muted='#57738d',line='#c7d5de';
+ const R=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)},L=(x,y,x2,y2,color=line)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()},F=(x,y,s,size=17,color=navy,weight=400)=>{ctx.fillStyle=color;ctx.font=weight+' '+size+'px sans-serif';ctx.fillText(s,x,y)};
+ const first=new Date(v.first+JST),last=new Date(v.first+JST+(v.days-1)*DAY),fmt=d=>d.toISOString().slice(0,10),title={M1:'月間',W8:'週間手帳',W1:'週間時間割',T1:'3日',D1:'1日'}[v.t]||'手帳';
+ R(0,0,l.w,l.h,'#fffefa');
+ F(28,42,'TT / NOTES 2',16,muted,600);F(28,86,fmt(first)+(v.days>1?'  —  '+fmt(last):''),30,navy,700);
+ F(28,115,title+'   '+(l.axis==='h'?'日付を横に表示':'日付を縦に表示'),17,muted);
+ for(const b of l.boxes){
+  const a=new Date(v.first+JST+b.j*DAY),wd=(a.getUTCDay()+6)%7,label=(a.getUTCMonth()+1)+'/'+a.getUTCDate()+' '+ '月火水木金土日'[wd],col=wd===5?'#2875ac':wd===6?'#b54b51':navy;
+  if(wd>=5)R(b.x,b.y,b.w,b.h,wd===5?'#f1f7fc':'#fff3ef');
+  L(b.x,b.y,b.x+b.w,b.y,'#91aab9');L(b.x,b.y,b.x,b.y+b.h,'#91aab9');L(b.x+b.w,b.y,b.x+b.w,b.y+b.h,'#91aab9');L(b.x,b.y+b.h,b.x+b.w,b.y+b.h,'#91aab9');
+  if(b.kind==='rowlist')F(b.x+6,b.y+20,label,17,col,700);else F(b.x+7,b.y+22,label,19,col,700);
+  if(b.kind==='timeline'){
+   const z=b.schedule;
+   R(b.all.x,b.all.y,b.all.w,b.all.h,'#edf4ef');F(b.all.x+4,b.all.y+14,'終日',13,muted);
+   for(let m=b.timeStart;m<=b.timeStop;m+=60){const y=z.y+(m-b.timeStart)*z.h/(b.timeStop-b.timeStart);L(b.x,y,b.x+b.w,y,m%120===0?'#b8cad5':line);if(b.j===0)F(30,y+4,String(Math.floor(m/60)).padStart(2,'0')+':00',15,muted)}
+  }else if(b.kind==='bands'){
+   for(const [k,z] of b.columns.entries()){
+    L(z.x-2,b.y,z.x-2,b.y+b.h,'#a8bfcd');F(z.x+3,b.y+13,['午前','午後','夜'][k],13,muted,700);
+    for(let r=1;r<4;r++)L(z.x,z.y+z.h*r/4,z.x+z.w,z.y+z.h*r/4,'#dce6ec');
+   }
+  }
+  if(b.memo){const m=b.memo,mid=b.kind==='rowlist'?m.x-8:b.kind==='bands'?m.x-8:m.y-23;
+   if(b.kind==='rowlist'||b.kind==='bands'){R(mid,b.y,5,b.h,'#e6ecef');if(b.kind==='bands')F(m.x,b.y+17,'メモ',14,muted,700)}
+   else{L(b.x,mid,b.x+b.w,mid,'#91aab9');F(m.x,mid+17,'メモ',14,muted,700)}
+   for(let y=m.y+27;y<m.y+m.h+1;y+=27)L(m.x,y,m.x+m.w,y,'#d3dee5');
+  }
+ }
+ return l;
+}

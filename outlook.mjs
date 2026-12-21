@@ -1,5 +1,6 @@
-import {weeklyLayout} from './calendar.mjs?v=rc25'
-import {calendarPayload,calendarRecord,coverageForMonth,activeCalendarDelta,combinedCalendar} from './calendar-sync.mjs?v=rc25'
+import {axisLayout} from './planner-layout.mjs?v=rc26'
+import {weeklyLayout} from './calendar.mjs?v=rc26'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc26'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -29,12 +30,12 @@ async function msLogin(client_id,tenant){
 }
 const day=86400000,jst=9*3600000,iso=n=>new Date(n).toISOString().slice(0,10)
 export function period(bg){
- const m=/^(W[1-9]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)(?:-((?:work|nomemo|spread)(?:-[a-z0-9-]+)?))?\.png$/.exec(bg?.asset?.name)
+ const m=/^(W[1-9]|M[123]|T[12]|D[12])-(\d{4}-\d\d-\d\d)(?:-((?:work|nomemo|spread|axis)(?:-[a-z0-9-]+)?))?\.png$/.exec(bg?.asset?.name)
  if(!m)return null
  const t=['W7','W9'].includes(m[1])?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
  if(!Number.isFinite(+d)||iso(d)!==m[2])return null
  const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
- const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),noMemo=variant.split('-').includes('nomemo')||t==='D1'&&spread;return {t,legacy:m[1]==='W8',modern:m[1]==='W7',days:work?5:days,work,spread,noMemo,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
+ const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),axis=variant.match(/(?:^|-)axis-([hv])(?:-|$)/)?.[1]||null,noMemo=variant.split('-').includes('nomemo')||!axis&&t==='D1'&&spread;return {t,legacy:m[1]==='W8',modern:m[1]==='W7',days:work?5:days,work,spread,noMemo,axis,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
 }
 export async function read(view,token,titles,signal){
  const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
@@ -92,7 +93,7 @@ export function setEventScale(factor){
 }
 export function paint(ctx,v,items,hits=[]){
  const factor=eventScale()
- const {t,days,offset}=v
+ const {t,days,offset}=v,axis=v.axis?axisLayout(v):null
  function chip(x,y,w,h,label,event){
   hits.push({x,y,w,h,event})
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#d6ebffeb';ctx.fillRect(x,y,w,h);ctx.fillStyle='#20679e';ctx.fillRect(x,y,2,h)
@@ -144,7 +145,22 @@ export function paint(ctx,v,items,hits=[]){
    }
    if(group.length)flush()
   }
-  if(t==='W8'&&v.modern){
+  if(axis){
+   const b=axis.boxes[j];if(!b)continue;
+   const listBox=(r,rows=list)=>{
+    const n=Math.max(1,Math.floor(r.h/18));stack(r.x,r.y,r.w,n,rows,Math.max(8,r.h/n))
+   };
+   if(b.kind==='timeline'){
+    const z=b.schedule;timeline(z.x,z.y,z.w,z.h,b.timeStart,b.timeStop);
+    const a=b.all;listBox({x:a.x,y:a.y+15,w:a.w,h:a.h-15},list.filter(e=>e.all||e.b<=b.timeStart||e.a>=b.timeStop))
+   }else if(b.kind==='bands'){
+    for(const z of b.columns)timeline(z.x,z.y+6,z.w,Math.max(1,z.h-6),z.start,z.stop);
+    if(b.all.h>10)listBox(b.all,list.filter(e=>e.all||e.b<=b.columns[0].start||e.a>=b.columns.at(-1).stop))
+   }else if(b.kind==='rowlist'){
+    const r=b.schedule,gap=3,shown=Math.min(4,list.length),w=(r.w-gap*Math.max(0,shown-1))/Math.max(1,shown);
+    list.slice(0,shown).forEach((e,i)=>chip(r.x+i*(w+gap),r.y,w,r.h,i===shown-1&&list.length>shown?'ほか '+(list.length-i)+' 件':(e.all?'終日':clock(e.a))+' '+e.title,e));
+   }else listBox(b.schedule);
+  }else if(t==='W8'&&v.modern){
    const l=weeklyLayout(v.work,v.noMemo),b=l.box(j);
    if(j>=5){
     // A single chronological list, including all-day and off-hours events.
@@ -209,7 +225,7 @@ export function setup(getPage,getGeometry,button){
  const printStyle=document.createElement('style');printStyle.textContent='@media print{#tt-outlook-overlay,#tt-outlook-panel{display:none!important}}';document.head.append(printStyle);dlg.id='tt-outlook-panel'
  const [tenant,client,titles]=dlg.querySelectorAll('input'),[close,login,toggle,refresh,disconnect]=dlg.querySelectorAll('button'),status=dlg.querySelector('output'),rows=status.nextElementSibling
  const picker=document.createElement('div')
- picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><small>件名・場所・説明を含む最新版を端末とDriveの非公開アプリ領域に保存し、接続済み端末へ同期します。こちらはベースの全件置換。差分は手帳のICSメニューから更新できます。</small>`
+ picker.innerHTML=`<label style="display:block;padding:12px;border:1px dashed #5585a6;border-radius:8px">ICSファイルを選択・ここにドロップ<input style="display:block;max-width:100%" type="file" accept=".ics,text/calendar"></label><label style="display:block;margin:8px 0"><input type="checkbox" data-cancelled> キャンセル済み予定も取り込む</label><small>件名・場所・説明を含む最新版を端末とDriveの非公開アプリ領域に保存し、接続済み端末へ同期します。こちらはベースの全件置換。差分は手帳のICSメニューから更新できます。</small>`
  const input=picker.querySelector('input')
  const direct=document.createElement('details')
  direct.innerHTML='<summary>Microsoft 365 直接接続（要承認）</summary>'
@@ -233,12 +249,12 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc25')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc26')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
    const base=restoreCalendar(next.data),delta=activeCalendarDelta(next,deltaRecord)?restoreCalendar(deltaRecord.data):null;
-   session={local:combinedCalendar(base,delta,deltaRecord?.coverage),until:Infinity};enabled=true;loadedAt=next.stamp;if(updateTitles)titles.checked=!!next.titles;key='';render(true)
+   session={local:combinedCalendar(base,delta,deltaRecord?.coverage,delta?(deltaRecord.history||[]).map(x=>({coverage:x.coverage,source:restoreCalendar(x.data)})):[]),until:Infinity};enabled=true;loadedAt=next.stamp;if(updateTitles)titles.checked=!!next.titles;key='';render(true)
   }
   if(resetHandle)handle=null;
   change()
@@ -302,26 +318,32 @@ export function setup(getPage,getGeometry,button){
   }
   await syncCalendar(true,true);return true
  }
- async function loadFile(file,h=null,report=()=>{},kind='base',month=new Date(Date.now()+jst).toISOString().slice(0,7)){
+ async function loadFile(file,h=null,report=()=>{},kind='base',options={}){
   if(!file||busy||session&&!session.local){report('直接接続を切断してから選択してください');return}
   await restore();
   const slot=kind==='delta'?'delta':'current',baseAtStart=record;
-  if(slot==='delta'&&(!record?.data||record.deleted||!record.mutationId)){report('先に年間のベースICSを読み込んでください');return}
+  if(slot==='delta'&&(!record?.data||record.deleted||!record.mutationId)){report('先にベースICSを読み込んでください');return}
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc25')
+   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc26')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
-   },{allowEmpty:slot==='delta'})
+   },{allowEmpty:true,includeCancelled:!!options.includeCancelled})
    if(id!==version||busy||session&&!session.local)return
    const v=period(getPage()?.background)
    if(v)local.view(v,false)
    if(slot==='delta'&&record?.mutationId!==baseAtStart.mutationId)throw Error('ベースが更新されました。差分を再選択してください');
    if(slot==='delta'&&local.skipped)throw Error('未対応または形式不明の予定が '+local.skipped+' 件あります。予定の欠落を防ぐため差分を適用しません');
-   const meta={fileName:String(file.name||'').slice(0,255)};
-   if(slot==='delta'){meta.coverage=coverageForMonth(month);meta.baseMutationId=record.mutationId}
+   const meta={fileName:String(file.name||'').slice(0,255),includeCancelled:!!options.includeCancelled};
+   if(slot==='delta'){
+    const coverage=calendarCoverage(local.data);
+    const from=iso(coverage.from+jst),to=iso(coverage.to+jst-day);
+    if(!confirm('差分更新：'+from+' ～ '+to+' の予定を置き換えます。期間内の予定がない日も置換します。'+(coverage.unbounded?' 終了日未設定の繰り返し予定はこの期間内のみ適用します。':'')+' よろしいですか？')){report('差分更新を取り消しました');return}
+    meta.coverage={from:coverage.from,to:coverage.to};meta.baseMutationId=record.mutationId;
+    meta.history=activeCalendarDelta(record,deltaRecord)?retainedDeltas(deltaRecord,coverage):[];
+   }else if(!local.total&&!confirm('予定が0件のベースICSで、全予定を置き換えますか？'))return;
    const next=makeRecord(local.data,false,slot,meta)
    if(globalThis.indexedDB)await saveRecord(next,undefined,slot);else if(slot==='delta')deltaRecord=next;else record=next;
    if(id!==version)return
@@ -331,9 +353,9 @@ export function setup(getPage,getGeometry,button){
    return true
   }catch(e){if(id===version){feedback.textContent='読み込み失敗。'+e.message+(session?.local?' 前の予定を保持しています。':'');report(feedback.textContent)}}
  }
- input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f)}
+ input.onchange=()=>{const f=input.files[0];input.value='';loadFile(f,null,()=>{},'base',{includeCancelled:picker.querySelector('[data-cancelled]').checked})}
  picker.ondragover=e=>{e.preventDefault();e.stopPropagation()}
- picker.ondrop=e=>{e.preventDefault();e.stopPropagation();loadFile(e.dataTransfer.files[0])}
+ picker.ondrop=e=>{e.preventDefault();e.stopPropagation();loadFile(e.dataTransfer.files[0],null,()=>{},'base',{includeCancelled:picker.querySelector('[data-cancelled]').checked})}
  const hits=[];const layer=document.createElement('canvas')
  layer.id='tt-outlook-overlay'
  layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0'
@@ -357,7 +379,7 @@ export function setup(getPage,getGeometry,button){
  function show(){
   const p=getPage(),bg=p?.background,v=period(bg)
   if(!enabled||!v||!items.length||document.hidden)return
-  const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=/W[4568]/.test(v.t)||v.spread?1600:800
+  const g=getGeometry();layer.dataset.geo=JSON.stringify([bg,g]);const w=v.axis||/W[4568]/.test(v.t)||v.spread?1600:800
   layer.width=Math.min(3200,document.getElementById('ink-canvas').width);layer.height=Math.min(3200,document.getElementById('ink-canvas').height)
   const ctx=layer.getContext('2d'),x=layer.width*g.zoom/g.w,y=layer.height*g.zoom/g.h
   ctx.setTransform(x*bg.w/w,0,0,y*bg.h/1120,x*(bg.x-g.x),y*(bg.y-g.y));hits.length=0;paint(ctx,v,items,hits)
@@ -437,5 +459,5 @@ export function setup(getPage,getGeometry,button){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget,get handle(){return handle},get deltaHandle(){return deltaHandle},get baseRecord(){return record?.data&&!record.deleted?{fileName:record.fileName,stamp:record.stamp}:null},get deltaRecord(){return activeCalendarDelta(record,deltaRecord)?{fileName:deltaRecord.fileName,stamp:deltaRecord.stamp,coverage:deltaRecord.coverage}:null},get info(){return session?.local?('ベース '+(record?.data?.total||0)+'件'+(activeCalendarDelta(record,deltaRecord)?' ／ 差分 '+deltaRecord.data.total+'件':'')+(session.local.skipped?' ／ 未対応 '+session.local.skipped+'件':'')):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,forget,get handle(){return handle},get deltaHandle(){return deltaHandle},get baseRecord(){return record?.data&&!record.deleted?{fileName:record.fileName,stamp:record.stamp,includeCancelled:record.includeCancelled}:null},get deltaRecord(){return activeCalendarDelta(record,deltaRecord)?{fileName:deltaRecord.fileName,stamp:deltaRecord.stamp,coverage:deltaRecord.coverage,includeCancelled:deltaRecord.includeCancelled,historyCount:(deltaRecord.history||[]).length}:null},get info(){return session?.local?('ベース '+(record?.data?.total||0)+'件'+(activeCalendarDelta(record,deltaRecord)?' ／ 差分 '+deltaRecord.data.total+'件':'')+(session.local.skipped?' ／ 未対応 '+session.local.skipped+'件':'')):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

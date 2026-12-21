@@ -90,7 +90,7 @@ function* monthDates(e,r,first,last){
   }
  }
 }
-export function snapshot(raw,{allowEmpty=false}={}){
+export function snapshot(raw,{allowEmpty=false,includeCancelled=false}={}){
  const blocks=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'')
  if(!/^BEGIN:VCALENDAR/im.test(blocks)||!/^END:VCALENDAR/im.test(blocks))throw Error('予定表形式を確認してください')
  const time=clockReader(blocks)
@@ -120,7 +120,14 @@ export function snapshot(raw,{allowEmpty=false}={}){
 
    const seq=+p.get('SEQUENCE')||0
    if(events.get(key)?.seq>seq)continue
-   if(p.get('STATUS')==='CANCELLED'){if(rec)exceptions.add(key);events.set(key,{seq,skip:true});continue}
+   const statusCancelled=/^CANCELLED$/i.test(p.get('STATUS')||''),subjectCancelled=/^\s*(?:(?:cancelled|canceled|キャンセル(?:済み)?|中止|取消(?:し)?)[：:]|[【\[]\s*(?:cancelled|canceled|キャンセル(?:済み)?|中止|取消(?:し)?)\s*[】\]])/i.test(p.get('SUMMARY')||''),cancelled=statusCancelled||subjectCancelled;
+   if(cancelled&&(!includeCancelled||!p.has('DTSTART')&&!rec)){
+    if(rec)exceptions.add(key);
+    let start;try{start=p.has('DTSTART')?time(...p.get('DTSTART')):rec?rid:undefined}catch{}
+    let length=(p.get('DTSTART')||rec)?.[0]?.trim().length===8?D:1;try{if(Number.isFinite(start)&&p.has('DTEND'))length=Math.max(1,time(...p.get('DTEND'))-start);else if(p.has('DURATION'))length=Math.max(1,duration(p.get('DURATION')))}catch{}
+    events.set(key,{seq,skip:true,cancelled:true,...(Number.isFinite(start)?{start,length}:{})});continue
+   }
+   if(cancelled&&!p.has('DTSTART')&&rec)p.set('DTSTART',rec);
    reason=p.has('DTSTART')?'開始日時':'開始日時なし'
    const start=time(...p.get('DTSTART')),all=p.get('DTSTART')[0].trim().length===8||/^TRUE$/i.test(p.get('X-MICROSOFT-CDO-ALLDAYEVENT'))
    reason='終了日時'
@@ -143,7 +150,7 @@ export function snapshot(raw,{allowEmpty=false}={}){
     repeat={month,weekly:q.FREQ==='WEEKLY',interval,wk,days,count,until:q.UNTIL?time(q.UNTIL)+(q.UNTIL.length===8?D-1:0):Infinity}
    }
    if(rec)exceptions.add(key)
-   events.set(key,{additional,seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat})
+   events.set(key,{additional,seq,id,detail,rec:!!rec,start,length,exclude,title,all,repeat,cancelled})
   }catch(err){if(err.message==='zone')reason='タイムゾーン';skipped++;reasons[reason]=(reasons[reason]||0)+1}
  }
  if((!total&&(!allowEmpty||/^BEGIN:VEVENT/im.test(blocks)))||(total>0&&skipped===total))throw Error('対応する予定がありません。日本時間・UTCの予定を選択してください')
@@ -186,7 +193,8 @@ export function restoreCalendar(data){
       const place=e.detail?.place?.trim()
       title=subject&&subject!=='予定あり'?subject:place?'場所：'+place:'予定あり'
      }
-     items.push({detail:e.detail,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:title.slice(0,300)})
+     if(e.cancelled)title='【取消】'+title;
+     items.push({detail:e.detail,cancelled:!!e.cancelled,start,end:start+e.length,j,a:Math.max(0,(start-base)/60000),b:Math.min(1440,(start+e.length-base)/60000),all:e.all,title:title.slice(0,300)})
     }
    }
   }
@@ -225,4 +233,34 @@ export async function loadSnapshot(file,progress=()=>{},options={}){
  }
  line((buf+decoder.decode()).trimEnd())
  return snapshot(lines.join('\n'),options)
+}
+
+// Infer the replacement interval from dates present in the ICS, not from an arbitrary export window.
+export function calendarCoverage(data){
+ let from=Infinity,to=-Infinity,budget=500000,unbounded=0;
+ const add=(start,length=1)=>{if(!Number.isFinite(start)||!Number.isFinite(length)||length<=0)return;from=Math.min(from,Math.floor((start+J)/D)*D-J);to=Math.max(to,Math.floor((start+length-1+J)/D)*D-J+D)};
+ for(const e of data.events.values()){
+  if(e.skip){if(Number.isFinite(e.start))add(e.start,Math.max(1,e.length||1));continue}
+  for(const a of e.additional||[])add(a,e.length);
+  for(const x of e.exclude||[])add(x,e.length);
+  const r=e.repeat;
+  if(!r){add(e.start,e.length);continue}
+  if(!Number.isFinite(r.count)&&!Number.isFinite(r.until)){unbounded++;continue}
+  if(r.month){
+   for(const x of monthDates(e,r,e.start,Math.min(Date.UTC(9999,11,31),Number.isFinite(r.until)?r.until+1:Date.UTC(9999,11,31)))){
+    if(--budget<0)throw Error('繰り返し予定が多すぎて差分期間を判定できません');add(x,e.length)
+   }
+  }else{
+   const weekday=new Date(e.start+J).getUTCDay();let n=0;
+   for(let k=0;n<r.count;k++){
+    if(--budget<0)throw Error('繰り返し予定が多すぎて差分期間を判定できません');
+    const start=e.start+k*D;if(start>r.until)break;
+    const w=(weekday+k)%7;
+    if(r.weekly?Math.floor((k+(weekday-r.wk+7)%7)/7)%r.interval||!(r.days||[weekday]).includes(w):k%r.interval||r.days&&!r.days.includes(w))continue;
+    n++;add(start,e.length);
+   }
+  }
+ }
+ if(!Number.isFinite(from)||!Number.isFinite(to))throw Error(unbounded?'終了日がない繰り返し予定だけでは差分期間を判定できません。日付範囲があるICSを選択してください':'日付のある予定がないため差分期間を判定できません。ベース更新または日付のあるICSをご利用ください');
+ return {from,to,unbounded};
 }

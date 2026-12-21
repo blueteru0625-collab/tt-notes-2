@@ -268,6 +268,7 @@ window.SumiCanvas=(()=>{
  else{if(kind==='square')ctx.fillRect(x+1,y+1,size-2,size-2);else ctx.strokeRect(x+1,y+1,size-2,size-2);if(kind==='check'&&t.text==='☑'){ctx.beginPath();ctx.moveTo(x+size*.2,y+size*.5);ctx.lineTo(x+size*.43,y+size*.74);ctx.lineTo(x+size*.82,y+size*.22);ctx.stroke();}}
  ctx.restore();continue;
  }
+ if(t.id.startsWith('tt-day-')&&t.height){ctx.save();ctx.beginPath();ctx.rect(t.x,t.y,t.width,t.height);ctx.clip();drawText(ctx,t,query);ctx.restore();continue;}
  if(t.rotation||t.scale){
   ctx.save();
   ctx.translate(t.x,t.y);
