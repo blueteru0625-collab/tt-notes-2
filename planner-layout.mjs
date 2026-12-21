@@ -79,11 +79,16 @@ export function drawAxis(c,v){
 }
 
 
-// Automatic sizing prioritizes the available width when the agenda is closed.
-export function plannerDisplayWidth({width,height,ratio,solo,displayMode,narrow,readableWidth}){
+// Responsive live viewport. Storage and export retain their original paper geometry.
+export function plannerDisplaySize({width,height,ratio,displayMode='auto',readableWidth=750,fit='page',zoom=1}){
  const fitted=Math.min(width,height*ratio);
- if(displayMode==='whole')return fitted;
- const base=solo?width:fitted;
- if(displayMode==='auto'&&!narrow)return base;
- return Math.max(base,readableWidth);
+ let w,h;
+ if(fit==='width'){w=width;h=w/ratio}
+ else if(fit==='height'){h=height;w=h*ratio}
+ else if(displayMode==='whole'){w=fitted;h=w/ratio}
+ else if(displayMode==='readable'){w=Math.max(fitted,readableWidth);h=w/ratio}
+ else{w=width;h=height}
+ return {width:Math.max(1,Math.floor(w*zoom)),height:Math.max(1,Math.floor(h*zoom))}
 }
+export function plannerAnchor(rect,x,y){return {x:(x-rect.left)/Math.max(1,rect.width),y:(y-rect.top)/Math.max(1,rect.height)}}
+export function plannerZoom(value,factor){return Math.min(6,Math.max(.5,value*factor))}

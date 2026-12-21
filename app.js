@@ -219,15 +219,18 @@
   }
   function bindDiary(a,note,page,j,live=false){
     a.dataset.noteId=note.id
-    const id='tt-day-'+j,bg=page.background,{x,top,w,lines}=diaryBox(page,j)
-    const ctx=document.createElement('canvas').getContext('2d'),size=20*bg.w/1600,width=w*bg.w/1600
-    ctx.font=size+'px sans-serif'
-    let last=page.texts?.find(t=>t.id===id)?.text||'',history=false
-    a.value=last
-    a.maxLength=2000
+    const id='tt-day-'+j,bg=page.background,{x,top,w,lines}=diaryBox(page,j),unit=bg.w/1600,W=window.TTWritingTools;
+    const ctx=document.createElement('canvas').getContext('2d'),width=w*unit;
+    const find=()=>page.texts?.find(t=>t.id===id);
+    let last=find()?.text||'',lastFormat=W.readFormat(find()||{},unit,20),history=false
+    a.value=last;a.maxLength=2000;
+    a.ttPlannerFormat=live&&a.ttPlannerFormat?{...a.ttPlannerFormat}:lastFormat;
+    W.applyTextStyle(a,a.ttPlannerFormat);
     function commit(){
-      if(last===a.value)return true
-      if(notes.get(note.id)!==note||note.deleted||!note.pages.includes(page)||(page.texts?.find(t=>t.id===id)?.text||'')!==last){a.setCustomValidity('用紙が変更されました。内容をコピーしてください');a.reportValidity();return false}
+      const fmt=a.ttPlannerFormat||lastFormat,formatted=JSON.stringify(fmt)!==JSON.stringify(lastFormat);
+      if(last===a.value&&(!formatted||!a.value))return true
+      if(notes.get(note.id)!==note||note.deleted||!note.pages.includes(page)||(find()?.text||'')!==last||find()&&JSON.stringify(W.readFormat(find(),unit,20))!==JSON.stringify(lastFormat)){a.setCustomValidity('用紙が変更されました。内容をコピーしてください');a.reportValidity();return false}
+      const sz=fmt.size*unit;ctx.font=(fmt.italic?'italic ':'')+(fmt.bold?'bold ':'')+sz+'px sans-serif';
       let rows=1,line=''
       for(const ch of a.value){
         if(ch==='\n'){rows++;line='';continue}
@@ -237,10 +240,11 @@
       if(!live&&rows>lines){a.setCustomValidity(lines+'行まで入力できます');a.reportValidity();return false}
       a.setCustomValidity('')
       if(!history&&page===notePage()){beforeContentChange(['texts']);history=true}
-      page.texts=(page.texts||[]).filter(t=>t.id!==id)
-      if(a.value)page.texts.push({id,text:a.value,x:bg.x+x*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,size,width,lineHeight:32*bg.h/1120,height:lines*32*bg.h/1120,color:'#213a55'})
-      last=a.value;scheduleSave(note);if(page===notePage())renderPage();return true
+      const previous=find();page.texts=(page.texts||[]).filter(t=>t.id!==id)
+      if(a.value)page.texts.push({...previous,id,text:a.value,x:bg.x+x*bg.w/1600,y:bg.y+(top+6)*bg.h/1120,width,lineHeight:Math.max(32*bg.h/1120,sz*1.25),height:lines*32*bg.h/1120,...W.formatFields(fmt,a.value,unit)})
+      last=a.value;lastFormat={...fmt};scheduleSave(note);if(page===notePage())renderPage();return true
     }
+    a.ttApplyPlannerFormat=fmt=>{a.ttPlannerFormat=fmt;W.applyTextStyle(a,fmt);return commit()};
     a.oninput=e=>{a.setCustomValidity('');if(!e.isComposing)commit()}
     a.oncompositionend=()=>commit()
     return commit
@@ -298,7 +302,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc28'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc29'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -330,11 +334,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc28')
+      const mod=await import('./outlook.mjs?v=rc29')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc28')
+      const {openPlanner}=await import('./planner.mjs?v=rc29')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -381,7 +385,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc28')
+      const {openCalendar}=await import('./calendar.mjs?v=rc29')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -3011,7 +3015,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc28')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc29')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3210,9 +3214,9 @@
     modes.append(objectTools);toolGroups.append(modes,finishGroup);
     primaryActions.append(toolGroups,finishActions);
     const lines=document.createElement('details');lines.className='workspace-menu line-edit-menu';const summary=document.createElement('summary');summary.textContent='行編集▾';lines.append(summary);const panel=document.createElement('div');panel.className='workspace-menu-panel';lines.append(panel);for(const [key,label] of [['insert','行挿入'],['delete','行削除'],['cut','行切り取り'],['copy','行コピー'],['paste','行貼り付け']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{lines.open=false;if(!performLineAction(key))toast('文字入力で対象の行を選んでください');};panel.append(b);}const chooseRows=document.createElement('button');chooseRows.type='button';chooseRows.textContent='行を選択して編集…';chooseRows.onclick=()=>{lines.open=false;openRowSelection();};panel.prepend(chooseRows);const unbreak=document.createElement('button');unbreak.type='button';unbreak.textContent='改ページ解除（このページの前）';unbreak.onclick=()=>{lines.open=false;removeBodyPageBreak();};const normal=document.createElement('button');normal.id='line-normal-page';normal.textContent='通常ページに戻す';normal.onclick=()=>{lines.open=false;taskLists?.normalPage();};normal.hidden=true;panel.append(unbreak,normal);lines.addEventListener('pointerdown',()=>window.TTBody.remember(),true);const menus=document.createElement('div');menus.id='body-format-menus';menus.hidden=true;menus.append(document.querySelector('.bullet-menu'),lines);$('input-dock').append(menus);
-    const text=$('tool-text'),wrapper=document.createElement('details');wrapper.className='workspace-menu textbox-menu';const head=document.createElement('summary');head.title='テキストボックスを描画';head.setAttribute('aria-label',head.title);head.className='tool-btn';head.innerHTML='<span class="tool-label object-tool-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><path d="M7 17L12 7L17 17M9 13H15"/></svg><span>ﾃｷｽﾄ</span></span><span class="tool-dropdown" aria-hidden="true">▼</span>';const options=document.createElement('div');options.className='workspace-menu-panel';wrapper.append(head,options);text.before(wrapper);text.hidden=true;for(const [mode,label] of [['horizontal-tb','横書きテキストボックスの描画'],['vertical-rl','縦書きテキストボックスの描画'],['callout','吹き出しの描画']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{wrapper.open=false;setTab('ink');setTool('text');textBoxMode=mode;textBoxDraw=true;toast('用紙をドラッグして'+(mode==='callout'?'吹き出し':'テキストボックス')+'を描画してください');};options.append(b);}
+    const text=$('tool-text'),wrapper=document.createElement('details');wrapper.className='workspace-menu textbox-menu';const head=document.createElement('summary');head.title='テキストボックスを描画';head.setAttribute('aria-label',head.title);head.className='tool-btn';head.innerHTML='<span class="tool-label object-tool-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><path d="M7 17L12 7L17 17M9 13H15"/></svg><span>ﾃｷｽﾄ</span></span><span class="tool-dropdown" aria-hidden="true"><i class="tt-chevron"></i></span>';const options=document.createElement('div');options.className='workspace-menu-panel';wrapper.append(head,options);text.before(wrapper);text.hidden=true;for(const [mode,label] of [['horizontal-tb','横書きテキストボックスの描画'],['vertical-rl','縦書きテキストボックスの描画'],['callout','吹き出しの描画']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{wrapper.open=false;setTab('ink');setTool('text');textBoxMode=mode;textBoxDraw=true;toast('用紙をドラッグして'+(mode==='callout'?'吹き出し':'テキストボックス')+'を描画してください');};options.append(b);}
     const shapeLabel=$('shape-tools').querySelector('.tool-label');shapeLabel.classList.add('object-tool-label');shapeLabel.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="1"/><circle cx="15" cy="15" r="6"/></svg><span>図形</span>';
-    const imageSummary=document.querySelector('.image-source-menu>summary');imageSummary.innerHTML='<span class="tool-label object-tool-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="M3 17l5-5 4 4 4-6 5 7"/></svg><span>図挿入</span></span><span class="tool-dropdown" aria-hidden="true">▼</span>';
+    const imageSummary=document.querySelector('.image-source-menu>summary');imageSummary.innerHTML='<span class="tool-label object-tool-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="M3 17l5-5 4 4 4-6 5 7"/></svg><span>図挿入</span></span><span class="tool-dropdown" aria-hidden="true"><i class="tt-chevron"></i></span>';
     const toolbar=document.querySelector('.ink-toolbar'),penRow=toolbar.querySelector('.tool-group');penRow.classList.add('pen-controls-row');penRow.setAttribute('aria-label','ペン・消しゴムと色・太さ');
     const objects=document.createElement('div');objects.id='object-tools-row';objects.className='tool-group object-tools-row';objects.setAttribute('aria-label','オブジェクトの挿入と操作');const tableMenu=window.TTTables.menu({place:openTablePlacement,tables:()=>notePage()?.objects?.filter(o=>o.kind==='table')||[],edit:openTableEditor});
     imageSummary.setAttribute('aria-label','図挿入');
@@ -3711,7 +3715,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc28').then(mod=>{
+    void import('./outlook.mjs?v=rc29').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

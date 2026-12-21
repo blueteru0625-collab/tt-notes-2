@@ -1,5 +1,5 @@
 /* Native editable text: selection stays in the document while toolbar controls operate. */
-window.TTBodyRelease='tt-notes-2-rc28';
+window.TTBodyRelease='tt-notes-2-rc29';
 window.TTBody=(()=>{
  const C=window.SumiCanvas;let state=null;
  const windows=typeof navigator!=='undefined'&&/Windows/i.test(navigator.userAgent);
@@ -284,13 +284,7 @@ window.TTBody=(()=>{
  }
 
  function idleToolbar({t,activate}){
-   const bar=document.createElement('div');bar.id='body-idle-controls';bar.className='body-format-row';bar.setAttribute('aria-label','文字の書式と行編集');
-   const size=document.createElement('select');size.className='body-text-size';size.setAttribute('aria-label','選択文字のサイズ');
-   for(const n of [0,18,22,26,32,36,48,60,72]){const option=document.createElement('option');option.value=n;option.textContent=n?n+'px':'標準';size.append(option);}size.value='0';size.onchange=()=>activate('size',Number(size.value)||t.size);bar.append(size);
-   bar.append(window.TTColors.create({value:t.color,label:'文字',showArrow:false,onChange:value=>activate('color',value)}));
-   for(const [key,text,name] of [['bold','B','太字'],['italic','I','斜体'],['underline','U','下線']]){const b=document.createElement('button');b.type='button';b.className='text-format '+key;b.textContent=text;b.setAttribute('aria-label',name);b.setAttribute('aria-pressed',String(!!t[key]));b.onclick=()=>activate(key,!t[key]);bar.append(b);}
-   bar.append(window.TTColors.create({value:t.highlight||'',label:'背景',clear:true,marker:true,showArrow:false,onChange:value=>activate('highlight',value)}));
-   return bar;
+   const bar=window.TTWritingTools.textToolbar({t,activate});bar.id='body-idle-controls';bar.setAttribute('aria-label','文字の書式と行編集');return bar;
  }
  function open(hooks){const view=hooks.viewport||captureView();close();const t=hooks.t,box=document.createElement('div');box.id='sheet-text-editor';box.className='body-editor';if(windows)box.classList.add('native-caret');box.dataset.textId=t.id;const area=document.createElement('div');area.className='body-rich';area.style.color=t.color;area.style.fontFamily=t.fontFamily||'sans-serif';area.contentEditable='true';area.lang='ja';area.inputMode='text';area.setAttribute('role','textbox');area.setAttribute('aria-multiline','true');area.setAttribute('aria-label','本文');area.dataset.placeholder='ここから書き始める…';box.append(area);const bar=document.createElement('div');bar.id='sheet-text-controls';bar.className='body-format-row';const status=document.createElement('span');status.className='body-edit-status';status.setAttribute('role','status');status.hidden=true;state={hooks,t,box,area,bar,status,typing:null};document.getElementById('editor')?.classList.add('body-typing');document.getElementById('paper').classList.add('body-input');document.getElementById('paper').append(box);document.querySelector('.ink-toolbar').after(bar);
    const releaseView=()=>{if(state?.area!==area)return;state.beforeView=null;state.compositionView=null;cancelViewRestore();};

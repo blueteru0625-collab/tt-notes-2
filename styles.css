@@ -1675,7 +1675,7 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .calendar-entry span{font-size:14px;line-height:1.6}
 @media(max-width:480px){.start-tabs button{font-size:14px;padding:7px 5px}.cal-views button{font-size:14px;padding:10px}}
 
-/* RC28 — consistent, directional edit-history controls in notes and planner. */
+/* RC29 — consistent, directional edit-history controls in notes and planner. */
 .history-control{display:inline-flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:1px!important;line-height:1;color:#294960;font-weight:700}
 .history-control .history-arrow{display:flex;align-items:center;justify-content:center;line-height:1;}
 .history-control .history-arrow svg{display:block;width:24px;height:24px;overflow:visible}
@@ -1692,3 +1692,29 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 }
 
 .app-version{display:inline-block;font:600 11px/1.3 system-ui,sans-serif;color:#546b80;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* RC29: a consistent compact toolbar surface, with one continuous split-button fill. */
+.tt-chevron{display:inline-block;flex:none;width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg) translateY(-2px);border-radius:.5px;vertical-align:middle}
+:is(#input-dock,#tt-planner) :is(.tt-split,summary.tool-btn:has(>.tool-dropdown)){display:inline-flex!important;align-items:stretch!important;gap:0!important;box-sizing:border-box!important;min-height:32px!important;height:32px!important;border:1px solid #c5d2de!important;border-radius:7px!important;overflow:hidden;background:#fff!important;color:#29445b!important;padding:0!important;font-weight:600;box-shadow:none!important}
+:is(#input-dock,#tt-planner) :is(.tt-split,summary.tool-btn:has(>.tool-dropdown))>.tool-label{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 8px!important;min-height:0!important;height:100%!important;color:inherit!important;background:transparent!important;border:0!important}
+:is(#input-dock,#tt-planner) :is(.tt-split,summary.tool-btn:has(>.tool-dropdown))>.tool-dropdown{display:flex!important;align-items:center;justify-content:center;min-height:0!important;height:100%!important;min-width:22px!important;width:22px!important;flex:0 0 22px!important;padding:0!important;border:0!important;border-left:1px solid #c5d2de!important;border-radius:0!important;background:transparent!important;color:inherit!important;font-size:10px!important}
+:is(#input-dock,#tt-planner) :is(details.active,details[open])>:is(.tt-split,summary.tool-btn:has(>.tool-dropdown)){border-color:#789ab3!important;background:#e8eff5!important;color:#213a55!important}
+:is(#input-dock,#tt-planner) details.active>:is(.tt-split,summary.tool-btn:has(>.tool-dropdown)){background:#213a55!important;border-color:#213a55!important;color:#fff!important}
+:is(#input-dock,#tt-planner) details.active>:is(.tt-split,summary.tool-btn:has(>.tool-dropdown))>.tool-dropdown{border-left-color:#ffffff4d!important}
+:is(#input-dock,#tt-planner) .input-mode-switch{background:#edf2f6!important;border:1px solid #d4dfe7!important;border-radius:8px!important;gap:2px!important;padding:2px!important}
+:is(#input-dock,#tt-planner) .input-mode-switch>button:not([hidden]){min-height:30px!important;height:30px!important;border-radius:6px!important;box-shadow:none!important;padding:4px 8px!important}
+:is(#input-dock,#tt-planner) .input-mode-switch>button[aria-pressed=true]{background:#213a55!important;color:#fff!important}
+:is(#input-dock,#tt-planner) :is(.tt-text-format,.body-format-row,.object-tools-row) button:not(.color-chip):not(.shared-color-cell),
+:is(#input-dock,#tt-planner) :is(.tt-text-format,.body-format-row,.object-tools-row) select{border-radius:6px!important;border-color:#c5d2de!important;min-height:30px!important}
+:is(#input-dock,#tt-planner) .shared-color-trigger{border-radius:6px!important;background:#fff!important;border-color:#c5d2de!important;color:#29445b!important;box-shadow:none!important}
+:is(#input-dock,#tt-planner) .text-format[aria-pressed=true]{background:#213a55!important;border-color:#213a55!important;color:white!important}
+#input-dock .object-tools-row>button:not([hidden]){min-height:32px!important;border:1px solid #c5d2de!important;border-radius:7px!important;background:#fff;color:#29445b;font-weight:600}
+#input-dock .object-tools-row>button[aria-pressed=true]{background:#213a55!important;color:#fff!important}
+#tt-planner #edit-tools .body-format-row.tt-text-format{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0;padding:0;background:transparent;border:0}
+#tt-planner .planner-tool-menu .tt-split{height:32px!important;min-height:32px!important}
+#tt-planner .planner-text-box textarea{background:var(--planner-text-highlight,#fffefa)!important}
+@media(max-width:700px){
+ :is(#input-dock,#tt-planner) :is(.tt-split,summary.tool-btn:has(>.tool-dropdown))>.tool-label{padding:0 5px!important}
+ :is(#input-dock,#tt-planner) :is(.tt-split,summary.tool-btn:has(>.tool-dropdown))>.tool-dropdown{width:19px!important;min-width:19px!important;flex-basis:19px!important}
+ :is(#input-dock,#tt-planner) .input-mode-switch>button:not([hidden]){padding:4px 5px!important}
+}

@@ -35,7 +35,7 @@
    startPromise=(async()=>{
     if(!('serviceWorker'in navigator))throw Error('この画面ではオフライン保存を利用できません。HTTPSのアプリURLをSafariなどの通常ブラウザで開いてください。');
     registration=await bounded(navigator.serviceWorker.getRegistration('./'),15000,'保存機能を確認できませんでした。アプリを開き直して再試行してください。');
-    if(!registration||!state.localOnly)registration=await bounded(navigator.serviceWorker.register('./service-worker.js?build=ttn2rc28',{scope:'./',updateViaCache:'none'}),30000,'保存機能を登録できませんでした。通信とログイン状態を確認してください。');
+    if(!registration||!state.localOnly)registration=await bounded(navigator.serviceWorker.register('./service-worker.js?build=ttn2rc29',{scope:'./',updateViaCache:'none'}),30000,'保存機能を登録できませんでした。通信とログイン状態を確認してください。');
     await waitForActive(registration);
    })();
    try{await startPromise;}finally{startPromise=null;}

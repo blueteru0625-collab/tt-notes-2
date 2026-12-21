@@ -25,8 +25,9 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  const ink=document.createElement('canvas');ink.className='planner-ink';ink.setAttribute('aria-label','手帳の編集面');spread.insertBefore(ink,ruled);
  const tools=d.querySelector('#edit-tools'),status=d.querySelector('#edit-status'),file=d.querySelector('#planner-image');
  const W=globalThis.TTWritingTools,size=tools.querySelector('#planner-pen-size'),palette=tools.querySelector('.planner-color-group');
+ const textControls=tools.querySelector('#planner-text-controls'),penControls=tools.querySelector('#planner-pen-controls');
  const pens=tools.querySelector('#planner-pens'),erasers=tools.querySelector('#planner-erasers'),shapes=tools.querySelector('#planner-shapes');
- let mode='browse',penKind='pen',spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],redo=[],images=new Map(),loading=new Set(),frame=0;
+ let mode='browse',penKind='pen',textFormat=W.readFormat(),activeDaily=null,freeText=null,spec=null,draft=null,pointer=null,busy=false,textbox=null,undo=[],redo=[],images=new Map(),loading=new Set(),frame=0;
  const undoButton=W.historyButton(tools.querySelector('#planner-undo')),redoButton=W.historyButton(tools.querySelector('#planner-redo'),true);
  const undoState=()=>{undoButton.disabled=busy||!undo.length;redoButton.disabled=busy||!redo.length};
  const say=t=>status.textContent=t;
@@ -41,8 +42,25 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  window.addEventListener('tt-writing-palette',onPalette);window.addEventListener('tt-writing-width',onWidth);
  d.addEventListener('close',()=>{window.removeEventListener('tt-writing-palette',onPalette);window.removeEventListener('tt-writing-width',onWidth)},{once:true});
  size.onchange=()=>{W.sizes[penKind]=Number(size.value);window.dispatchEvent(new CustomEvent('tt-writing-width',{detail:{kind:penKind}}))};
+ function displayDaily(a){if(!a)return;const fmt=a.ttPlannerFormat||textFormat;W.applyTextStyle(a,fmt);a.style.setProperty('--memo-font',Math.max(7,fmt.size*Math.min(spread.clientWidth/(base.width/2||1600),spread.clientHeight/(base.height/2||1120)))+'px');a.style.fontSize=a.style.getPropertyValue('--memo-font');a.style.lineHeight=Math.max(fmt.size*1.18*Math.min(spread.clientWidth/(base.width/2||1600),spread.clientHeight/(base.height/2||1120)),27*spread.clientHeight/(base.height/2||1120))+'px'}
+ function textBar(){
+  if(mode!=='text')return;
+  const current=freeText?.format||activeDaily?.ttPlannerFormat||textFormat;
+  const bar=W.textToolbar({t:current,activate:(key,value)=>{
+   const fmt={...current,[key]:value};
+   if(freeText){freeText.format=fmt;freeText.changed=true;freeText.paint();freeText.area.focus({preventScroll:true})}
+   else if(activeDaily?.isConnected){activeDaily.ttPlannerFormat=fmt;activeDaily.ttApplyPlannerFormat?.(fmt);displayDaily(activeDaily);activeDaily.focus({preventScroll:true})}
+   else textFormat=fmt;
+   textBar();
+  }});
+  textControls.replaceChildren(...bar.children);textControls.classList.add('tt-text-format');
+ }
+ ruled.addEventListener('focusin',e=>{if(e.target.tagName!=='TEXTAREA')return;activeDaily=e.target;activeDaily.ttPlannerFormat??=W.readFormat({},1,20);if(mode!=='text')setMode('text');displayDaily(activeDaily);textBar()});
+ // Keep the day's text editor associated with the formatting controls when they receive focus.
+ textControls.addEventListener('pointerdown',e=>{if(e.target.closest('button.text-format'))e.preventDefault()});
  function setMode(next){
   mode=next;if(penModes.includes(next))penKind=next;
+  if(mode!=='text'){activeDaily=null;freeText=null}penControls.hidden=mode==='text';textControls.hidden=mode!=='text';if(mode==='text')textBar();
   size.value=String(W.sizes[penKind]);repaintPalette();
   for(const b of tools.querySelectorAll('[data-mode]')){b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
   for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.inputKind===(mode==='browse'||mode==='text'?mode:'pen')));
@@ -50,7 +68,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
    const selected=choices.includes(mode);menu.classList.toggle('active',selected);if(selected){const summary=menu.querySelector('summary');summary.dataset.toolChoice=mode;if(menu!==shapes)summary.querySelector('.tool-label').textContent=W.labels[mode]}
   }
   ink.style.pointerEvents=mode==='browse'?'none':'auto';
-  ink.style.touchAction='pan-x pan-y';
+  ink.style.touchAction='none';
   ink.style.cursor=mode==='text'?'text':eraseModes.includes(mode)?'cell':'crosshair';
   spread.classList.toggle('planner-marking',!['browse','text'].includes(mode));
  }
@@ -86,7 +104,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
   }
  }
  function update(next){
-  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;if(changed){undo=[];redo=[];images.clear();loading.clear()}undoState();d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
+  const changed=spec?.name!==next.name;spec=next;draft=null;pointer=null;activeDaily=null;if(changed){undo=[];redo=[];images.clear();loading.clear()}undoState();d.dataset.plannerNote=bridge.find(spec.name)?.[0]?.id||'';
   ink.width=base.width;ink.height=base.height;render();say('');setMode(mode);
  }
  function change(field,before,after,index){return {field,before:copy(before),after:copy(after),index}}
@@ -145,29 +163,31 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  }
  ink.addEventListener('pointerup',end);ink.addEventListener('pointercancel',end);base.addEventListener('pointerup',end);base.addEventListener('pointercancel',end);
  function startText(pt){
-  const p=page(),g=geom(p),position=map(pt,g);
+  activeDaily=null;const p=page(),g=geom(p),position=map(pt,g);
   let old=(p?.texts||[]).find(t=>!t.id.startsWith('tt-day-')&&t.id!==C.bodyId&&C.textBoxHit(t,position,ink.getContext('2d')));
   if(old)pt=[(old.x-g.x)/g.w,(old.y-g.y)/g.h,.5];
   const box=document.createElement('div');box.className='planner-text-box';textbox=box;d.dataset.editActive='1';
   const a=document.createElement('textarea');a.lang='ja';a.inputMode='text';a.maxLength=10000;a.setAttribute('aria-label','手帳に入力する文字');a.placeholder='ここに文字を入力';
-  a.style.color=old?.color||W.activeColor(penKind);a.dataset.noteId=d.dataset.plannerNote||'';
+  a.dataset.noteId=d.dataset.plannerNote||'';
+  freeText={area:a,format:old?W.readFormat(old):{...textFormat},changed:false,paint(){W.applyTextStyle(a,this.format);a.style.fontSize=Math.max(16,this.format.size*.82)+'px';a.style.setProperty('--planner-text-highlight',this.format.highlight||'#fffefa')}};
+  freeText.paint();textBar();
   const width=Math.min(270,Math.max(180,spread.clientWidth*.25)),left=Math.max(0,Math.min(pt[0]*spread.clientWidth,spread.clientWidth-width-10)),top=Math.max(0,Math.min(pt[1]*spread.clientHeight,spread.clientHeight-125));
   Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px'});
   const actions=document.createElement('div');actions.className='text-actions';
   for(const [key,label] of [['cancel','取消'],['save','保存']]){const b=document.createElement('button');b.type='button';b.dataset.textAction=key;b.textContent=label;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{if(key==='cancel')close();else finish()};actions.append(b)}
   a.value=old?.text||'';box.append(a,actions);spread.append(box);a.focus({preventScroll:true});
   let composing=false;a.oncompositionstart=()=>composing=true;a.oncompositionend=()=>composing=false;
-  function close(){textbox=null;delete d.dataset.editActive;box.remove();render()}
+  function close(){textbox=null;freeText=null;delete d.dataset.editActive;box.remove();render();textBar()}
 
   let done=false;
   async function finish(){
    if(done||composing)return;done=true;
-   const value=a.value;
-   if(value!==(old?.text||'')){
+   const value=a.value,fmt=freeText.format,formatted=freeText.changed;
+   if(value!==(old?.text||'')||formatted&&value){
     const ok=await edit(async(n,p)=>{
      const g=geom(p),[x,y]=map([Math.min(pt[0],.75),Math.min(pt[1],.87),.5],g);
-     if(old){const current=p.texts.find(t=>t.id===old.id);if(!current||current.text!==old.text)throw Error('文字が別の端末で変更されました');const c=change('texts',current,value?{...current,text:value}:null,p.texts.indexOf(current));applyPlannerChanges(p,[c],true);return [c]}
-     else if(value){if(p.texts.length>=1000)throw Error('文字の上限です');const id=crypto.randomUUID();const item={id,text:value,x,y,width:g.w*.25,size:22,lineHeight:30,color:W.activeColor(penKind)},c=change('texts',null,item,p.texts.length);p.texts.push(item);return [c]}
+     if(old){const current=p.texts.find(t=>t.id===old.id);if(!current||!same(current,old))throw Error('文字が別の端末で変更されました');const next=value?{...current,text:value,...(formatted?{...W.formatFields(fmt,value),lineHeight:Math.max(30,fmt.size*1.32)}:{})}:null;const c=change('texts',current,next,p.texts.indexOf(current));applyPlannerChanges(p,[c],true);return [c]}
+     else if(value){if(p.texts.length>=1000)throw Error('文字の上限です');const id=crypto.randomUUID();const item={id,text:value,x,y,width:g.w*.25,...W.formatFields(fmt,value),lineHeight:Math.max(30,fmt.size*1.32)},c=change('texts',null,item,p.texts.length);p.texts.push(item);return [c]}
     });
     if(!ok){done=false;a.focus();return}
    }

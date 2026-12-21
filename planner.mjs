@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplayWidth} from './planner-layout.mjs?v=rc28'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc28'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc28'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc28'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc28'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom} from './planner-layout.mjs?v=rc29'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc29'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc29'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc29'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc29'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -17,7 +17,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner[open]{display:flex;flex-direction:column}
  #tt-planner header,#tt-planner footer,#tt-planner .pack{display:flex;align-items:center;gap:5px}
  #tt-planner header,#tt-planner footer{position:relative;flex:none;padding:6px 10px;background:#fff;border-bottom:1px solid #cbd9e2;flex-wrap:wrap;gap:6px 12px}
- #tt-planner header{flex-wrap:nowrap;gap:8px;min-height:44px}
+ #tt-planner header{flex-wrap:nowrap;gap:8px;min-height:44px;z-index:15}
  #tt-planner header>.pack{flex:none;gap:4px}
  #tt-planner #planner-title{flex:none;white-space:nowrap}
  #tt-planner .date-nav input{width:124px;box-sizing:border-box}
@@ -53,19 +53,19 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   #tt-planner #memoMode{width:73px}#tt-planner #axisMode{width:70px}#tt-planner #weekMode{width:69px}
   #tt-planner .header-actions{margin-left:auto;gap:3px}
  }
- #tt-planner footer{border-top:1px solid #cbd9e2;border-bottom:none;justify-content:flex-end;padding:3px 10px max(3px,env(safe-area-inset-bottom))}
+ #tt-planner footer{z-index:9;border-top:1px solid #cbd9e2;border-bottom:none;justify-content:flex-end;padding:3px 10px max(3px,env(safe-area-inset-bottom))}
  #tt-planner button,#tt-planner input[type=date],#tt-planner select{background:white;border:1px solid #c9d8e3;border-radius:6px;padding:5px 9px;color:inherit;font:inherit;cursor:pointer;min-height:32px;white-space:nowrap}
  #tt-planner button:hover{background:#e6eff6}
  #tt-planner button.active{background:#213a55;color:white;border-color:#213a55}
  #tt-planner section{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(245px,19vw,345px);gap:8px;padding:6px;min-height:0;flex:1;position:relative}
- #tt-planner .scroll{height:100%;overflow:auto;min-height:0;min-width:0;scrollbar-gutter:stable both-edges}
+ #tt-planner .scroll{height:100%;overflow:auto;min-height:0;min-width:0;overscroll-behavior:contain;overflow-anchor:none}
  #tt-planner .spread{position:relative;margin:auto;box-shadow:0 1px 5px #213a5529}
- #tt-planner canvas{display:block;width:100%;height:auto}
+ #tt-planner canvas{display:block;width:100%;height:100%}
  #tt-planner aside{min-height:0;overflow:auto;overflow-wrap:anywhere;background:#f8fbfd;border:1px solid #dae4ed;border-radius:8px;padding:8px;font-size:var(--agenda-size,14px)}
  #tt-planner aside h4{margin:10px 2px 6px}
  #tt-planner aside button{text-align:left;width:100%;margin:2px 0;white-space:normal;line-height:1.5}
  #tt-planner section.solo{grid-template-columns:minmax(0,1fr);padding-inline:3px}
- #tt-planner section.solo .scroll{scrollbar-gutter:stable}
+ #tt-planner section.solo .scroll{scrollbar-gutter:auto}
  #tt-planner section.solo aside{display:none}
  #tt-planner #options{position:absolute;right:10px;top:100%;z-index:10;width:min(360px,94vw);max-height:60dvh;overflow:auto;padding:14px;border:1px solid #bfd1df;border-radius:10px;background:white;box-shadow:0 8px 26px #233e5330;line-height:1.6}
  #tt-planner #options:not([hidden]){display:grid;gap:9px}
@@ -110,7 +110,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner .planner-text-box textarea{display:block;width:100%;min-height:64px;max-height:180px;font-size:16px;border:0;padding:3px;outline:none;background:#fffefa!important}
  #tt-planner .planner-text-box .text-actions{display:flex;gap:5px;justify-content:flex-end;padding-top:4px}
  #tt-planner .planner-text-box [data-text-action=save]{background:#213a55;color:white}
- #tt-planner .scroll{touch-action:pan-x pan-y}
+ #tt-planner .scroll{touch-action:none}
  @media(max-width:700px){
   #tt-planner header{gap:3px;padding:4px 5px}
   #tt-planner header .pack{max-width:100%;gap:3px}
@@ -121,6 +121,20 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   #tt-planner .planner-text-box{width:min(270px,85vw)!important}
  }
 
+ #tt-planner .tt-select-native{display:none!important}
+ #tt-planner .tt-select-menu{position:relative;display:inline-flex;flex:none}
+ #tt-planner .tt-select-menu[hidden]{display:none!important}
+ #tt-planner .tt-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:32px;font-weight:600}
+ #tt-planner .tt-select-trigger .tt-chevron{margin-left:auto}
+ #tt-planner .tt-select-options{position:absolute;top:calc(100% + 4px);left:0;background:white;border:1px solid #bdceda;border-radius:7px;min-width:100%;width:max-content;max-width:90vw;display:grid;gap:2px;padding:4px;box-shadow:0 6px 18px #213a552e;z-index:25}
+ #tt-planner .tt-select-options[hidden]{display:none!important}
+ #tt-planner .tt-select-options button{border:0;text-align:left;padding:7px 10px}
+ #tt-planner .tt-select-options button[aria-selected=true]{background:#e5eef5;color:#213a55;font-weight:700}
+ #tt-planner .tt-select-options button:disabled{opacity:.5}
+ #tt-planner .tt-select-menu[data-select-id="view-mode"]{min-width:124px}
+ #tt-planner .tt-select-menu[data-select-id="view-mode"] .tt-select-trigger{width:100%}
+ #tt-planner .tt-select-menu[data-select-id="view-mode"] .tt-select-trigger{background:#edf3f8}
+ @media(max-width:1150px){#tt-planner .tt-select-trigger{font-size:12px;gap:4px;padding:4px 6px}#tt-planner .tt-select-menu[data-select-id="view-mode"]{min-width:105px}}
  #tt-planner #edit-tools{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:4px 10px;background:white;border-bottom:1px solid #cbd9e2}
  #tt-planner #edit-tools{position:relative;z-index:8;gap:5px 8px}
  #tt-planner .planner-tool-group,#tt-planner .planner-history{display:flex;align-items:center;gap:4px;flex:none}
@@ -144,6 +158,20 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  @media(max-width:700px){#tt-planner #edit-tools{gap:4px 5px}#tt-planner #edit-tools .planner-history{margin-left:0}#tt-planner #edit-tools .input-mode-switch button{padding:4px 6px}#tt-planner .planner-tool-menu summary{font-size:12px}#tt-planner #edit-tools .planner-color-group{gap:2px}#tt-planner #edit-tools .color-chip{width:24px;height:24px;min-width:24px;min-height:24px}}
  #tt-planner #edit-status{font-size:12px;min-width:0;flex:1;overflow-wrap:anywhere;color:#49677d}
  #tt-planner #edit-tools button,#tt-planner #edit-tools select{min-height:30px;padding:3px 7px}
+ #tt-planner #edit-tools [hidden]{display:none!important}
+ #tt-planner #planner-text-controls{gap:4px;flex-wrap:wrap;max-width:100%}
+ #tt-planner #planner-text-controls .text-format{min-width:30px}
+ #tt-planner #planner-text-controls .text-format.bold{font-weight:700}
+ #tt-planner #planner-text-controls .text-format.italic{font-style:italic}
+ #tt-planner #planner-text-controls .text-format.underline{text-decoration:underline}
+ #tt-planner #planner-text-controls button[aria-pressed=true]{background:#213a55;color:white}
+ #tt-planner #planner-text-controls .text-format-size{max-width:83px}
+ #tt-planner .planner-tool-group{flex-wrap:wrap;max-width:100%}
+ #tt-planner #planner-pen-controls{flex-shrink:1}
+ #tt-planner #edit-status:empty{display:none}
+ #tt-planner #edit-tools .planner-history .history-control{min-height:32px;height:32px}
+ #tt-planner .planner-history .history-control .history-arrow svg{width:19px;height:19px}
+ #tt-planner #edit-tools .planner-history .history-control small{font-size:7px;line-height:8px}
  #tt-planner textarea{box-sizing:border-box;resize:none;background:transparent;color:#213a55;border:0;padding:0;font-family:sans-serif}
  #tt-planner textarea:focus{outline:1px solid #6796b2;background:#fffbed99}
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
@@ -162,14 +190,15 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  <label><input type="checkbox" id="ics-titles"> 件名（非公開を含む）</label><button id="clear">予定を消去</button><output role="status"></output></div></header>
  <div id="edit-tools" aria-label="手帳の入力ツール">
  <div id="planner-input-modes" class="input-mode-switch" role="group" aria-label="入力モード"></div>
- <div class="planner-tool-group">
+ <div class="planner-tool-group" id="planner-pen-controls">
  <details id="planner-pens" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="pen">ペン</button><button data-mode="pencil">鉛筆</button><button data-mode="marker">蛍光ペン</button></div></details>
  <details id="planner-erasers" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="erase">消しゴム</button><button data-mode="range">範囲消し（四角）</button><button data-mode="lasso">範囲消し（自由）</button></div></details>
  <div class="color-group planner-color-group"></div><label class="size-label">太さ <select id="planner-pen-size" aria-label="線の太さ"></select></label></div>
+ <div id="planner-text-controls" class="planner-tool-group body-format-row" data-text-format hidden></div>
  <div class="planner-tool-group"><details id="planner-shapes" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="rect">四角</button><button data-mode="ellipse">円・楕円</button><button data-mode="line">直線</button><button data-mode="arrow">矢印</button><button id="planner-insert-image">画像</button></div></details><input id="planner-image" type="file" accept="image/*" hidden></div>
  <span id="edit-status" role="status"></span><div class="history-actions planner-history"><button id="planner-undo"></button><button id="planner-redo"></button></div></div>
  <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
- <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="display-mode" aria-label="表示幅"><option value="auto">表示幅・自動</option><option value="whole">全体表示</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="display-mode" aria-label="表示サイズ"><option value="auto">画面いっぱい</option><option value="whole">用紙比率</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
@@ -215,38 +244,55 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  window.addEventListener('tt-calendar-change',refreshFromCloud);
  window.addEventListener('tt-planner-notes',refreshFromCloud);
  function scale(){
-  const u=spread.clientWidth/(c.width/2||1600)
-  for(const a of ruled.children){const f=Math.max(11,20*u);a.style.fontSize=f+'px';a.style.lineHeight=Math.max(f*1.25,27*u)+'px';a.style.setProperty('--memo-font',f+'px')}
+  const u=Math.min(spread.clientWidth/(c.width/2||1600),spread.clientHeight/(c.height/2||1120)),v=spread.clientHeight/(c.height/2||1120)
+  for(const a of ruled.children){const fmt=a.ttPlannerFormat||{},f=Math.max(7,(fmt.size||20)*u);a.style.fontSize=f+'px';a.style.lineHeight=Math.max(f*1.18,27*v)+'px';a.style.setProperty('--memo-font',f+'px')}
  }
  const scroll=q('.scroll'),section=q('section'),opts=q('#options'),small=matchMedia('(max-width:900px)').matches
  let zoom=1,fit='page'
  const viewWidth=q('#display-mode');if(!['auto','whole','readable'].includes(displayMode))displayMode='auto';viewWidth.value=displayMode;
- function baseWidth(){
-  return plannerDisplayWidth({width:scroll.clientWidth,height:scroll.clientHeight,ratio:c.width/c.height,solo:section.classList.contains('solo'),displayMode,narrow:matchMedia('(max-width:700px)').matches,readableWidth:axis==='h'&&['M1','W8','W1'].includes(t)?1120:axis==='h'&&t==='T1'?850:750});
+ function dimensions(){
+  return plannerDisplaySize({width:scroll.offsetWidth,height:scroll.offsetHeight,ratio:c.width/c.height,displayMode,fit,zoom,readableWidth:axis==='h'&&['M1','W8','W1'].includes(t)?1120:axis==='h'&&t==='T1'?850:750});
  }
- viewWidth.onchange=()=>{displayMode=viewWidth.value;try{globalThis.TTStorage?.setItem('tt_view_size',displayMode)}catch{}fit='page';zoom=1;resize()};
+ viewWidth.onchange=()=>{displayMode=viewWidth.value;try{globalThis.TTStorage?.setItem('tt_view_size',displayMode)}catch{}change('page')};
  function resize(){
-  if(!c.width||!scroll.clientWidth||!scroll.clientHeight)return
-  const ratio=c.width/c.height,base=baseWidth()
-  const width=fit==='width'?scroll.clientWidth:fit==='height'?scroll.clientHeight*ratio:base*zoom
-  spread.style.width=Math.floor(width)+'px'
-  q('#zoom').textContent=fit==='page'?(displayMode==='readable'||displayMode==='auto'&&matchMedia('(max-width:700px)').matches?'読みやすく':displayMode==='auto'&&section.classList.contains('solo')?'横幅優先':'標準'):fit==='width'?'横合わせ':fit==='height'?'縦合わせ':Math.round(zoom*100)+'%'
+  if(!c.width||!scroll.offsetWidth||!scroll.offsetHeight)return
+  const size=dimensions();
+  spread.style.width=size.width+'px';spread.style.height=size.height+'px'
+  scroll.style.overflow=displayMode==='auto'&&fit==='page'&&zoom<=1?'hidden':'auto';
+  q('#zoom').textContent=zoom!==1?Math.round(zoom*100)+'%':fit==='width'?'横合わせ':fit==='height'?'縦合わせ':displayMode==='readable'?'読みやすく':displayMode==='auto'?'画面いっぱい':'用紙比率'
   scale()
  }
  const observer=new ResizeObserver(resize);observer.observe(scroll)
- function change(mode,factor){
-  const old=spread.getBoundingClientRect().width||1,base=baseWidth()||1
-  const x=(scroll.scrollLeft+Math.min(old,scroll.clientWidth)/2)/old
-  const y=(scroll.scrollTop+Math.min(spread.clientHeight,scroll.clientHeight)/2)/(spread.clientHeight||1)
-  zoom=mode==='custom'?Math.min(6,Math.max(.5,old/base*factor)):1
-  fit=mode;resize()
-  scroll.scrollLeft=x*spread.clientWidth-scroll.clientWidth/2
-  scroll.scrollTop=y*spread.clientHeight-scroll.clientHeight/2
+ function keepAnchor(anchor,x,y){
+  const box=spread.getBoundingClientRect();
+  scroll.scrollLeft+=box.left+anchor.x*box.width-x;
+  scroll.scrollTop+=box.top+anchor.y*box.height-y;
+ }
+ function change(mode,factor=1,x,y,anchor=null){
+  if(editor.active()||busy)return;
+  const r=scroll.getBoundingClientRect();x??=r.left+r.width/2;y??=r.top+r.height/2;
+  anchor??=plannerAnchor(spread.getBoundingClientRect(),x,y);
+  if(mode==='custom')zoom=plannerZoom(zoom,factor);else{fit=mode;zoom=1}
+  resize();keepAnchor(anchor,x,y)
  }
  q('#minus').onclick=()=>change('custom',.8)
  q('#plus').onclick=()=>change('custom',1.25)
  q('#zoom').onclick=()=>change('page')
  q('#fit').onchange=e=>{if(e.target.value)change(e.target.value);e.target.value=''}
+ scroll.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();e.stopPropagation();change('custom',Math.exp(-Math.max(-160,Math.min(160,e.deltaY))*(e.deltaMode===1?.035:.006)),e.clientX,e.clientY)},{passive:false});
+ // Touch gestures are handled on the viewport rather than browser-page zoom.
+ let gesture=null,lastTouch=null,suppressClick=0;
+ const touchPair=ts=>({x:(ts[0].clientX+ts[1].clientX)/2,y:(ts[0].clientY+ts[1].clientY)/2,distance:Math.max(1,Math.hypot(ts[0].clientX-ts[1].clientX,ts[0].clientY-ts[1].clientY))});
+ function startPinch(e){if(editor.active()||busy)return;const p=touchPair(e.touches);gesture={...p,anchor:plannerAnchor(spread.getBoundingClientRect(),p.x,p.y),startZoom:zoom};lastTouch=null;suppressClick=Date.now()+500;if(e.cancelable)e.preventDefault()}
+ scroll.addEventListener('touchstart',e=>{if(e.touches.length>=2){startPinch(e);return}if(e.touches.length===1&&!e.target.closest('textarea,input,[contenteditable]'))lastTouch={x:e.touches[0].clientX,y:e.touches[0].clientY,moved:false}}, {passive:false});
+ scroll.addEventListener('touchmove',e=>{
+  if(e.touches.length>=2){if(!gesture)startPinch(e);if(!gesture)return;if(e.cancelable)e.preventDefault();const p=touchPair(e.touches);zoom=plannerZoom(gesture.startZoom,p.distance/gesture.distance);resize();keepAnchor(gesture.anchor,p.x,p.y);suppressClick=Date.now()+500;return}
+  if(gesture){if(e.cancelable)e.preventDefault();return}
+  if(lastTouch&&e.touches.length===1&&!editor.active()){const p=e.touches[0],dx=lastTouch.x-p.clientX,dy=lastTouch.y-p.clientY;if(lastTouch.moved||Math.hypot(dx,dy)>6){if(e.cancelable)e.preventDefault();scroll.scrollLeft+=dx;scroll.scrollTop+=dy;lastTouch={x:p.clientX,y:p.clientY,moved:true};suppressClick=Date.now()+500}}
+ },{passive:false});
+ const finishTouch=e=>{if(gesture||lastTouch?.moved){suppressClick=Date.now()+400;if(e.cancelable)e.preventDefault()}if(e.touches.length<2)gesture=null;lastTouch=null};
+ scroll.addEventListener('touchend',finishTouch,{passive:false});scroll.addEventListener('touchcancel',finishTouch,{passive:false});
+ scroll.addEventListener('click',e=>{if(Date.now()<suppressClick&&e.pointerType!=='mouse'){e.preventDefault();e.stopImmediatePropagation()}},true);
  function listState(hide){
   section.classList.toggle('solo',hide)
   q('#list').classList.toggle('active',!hide)
@@ -266,7 +312,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   setEventScale(Number(font.value));agendaSize();show();api.render(true)
  }
  function valid(){if(d.dataset.editPending||d.querySelector('[data-pending]'))return false;const bad=d.querySelector('textarea:invalid');if(bad){bad.focus();bad.reportValidity();return false}return true}
- d.addEventListener('click',e=>{if(!e.target.closest('textarea,[data-text-action]')&&(!valid()||editor.active()||busy)){e.preventDefault();e.stopImmediatePropagation()}},true)
+ d.addEventListener('click',e=>{if(!e.target.closest('textarea,[data-text-action],[data-text-format]')&&(!valid()||editor.active()||busy)){e.preventDefault();e.stopImmediatePropagation()}},true)
  const report=s=>status.textContent=s
  function sourceInfo(){
   const base=api.baseRecord,delta=api.deltaRecord;
@@ -277,6 +323,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  }
 
  const viewMode=q('#view-mode'),memoMode=q('#memoMode'),weekMode=q('#weekMode'),axisMode=q('#axisMode');axisMode.value=axis
+ const viewMenus=[viewMode,memoMode,weekMode,axisMode].map(select=>globalThis.TTWritingTools.dropdownSelect(select,{canUse:()=>valid()&&!editor.active()&&!busy}));
+ d.addEventListener('pointerdown',e=>{for(const menu of viewMenus)if(!menu.root.contains(e.target))menu.close()});
  memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7'
  memoMode.onchange=weekMode.onchange=axisMode.onchange=()=>{
   if(valid()&&!editor.active()&&!busy){
@@ -297,6 +345,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   if(![...viewMode.options].some(o=>o.value===t)&&!oldWeek){const extra=document.createElement('option');extra.value=t;extra.textContent='保存済み用紙';extra.dataset.oldFormat='true';viewMode.append(extra)}
   for(const extra of viewMode.querySelectorAll('[data-old-format]'))if(extra.value!==t)extra.remove();
   viewMode.value=t==='W8'&&oldWeek?'legacy':t;
+  viewMenus.forEach(menu=>menu.refresh());
   oldOriginal=oldWeek&&!saved.has('W9-'+monday+'.png')&&!bridge.find('W9-'+monday+'.png')&&(saved.has('W8-'+monday+'.png')||!!bridge.find('W8-'+monday+'.png'));
   name=(t==='W8'?(oldWeek?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+monday+'.png'
   if(work){pair[1]=new Date(+pair[0]+4*86400000);if(raw>iso(pair[1]))date.value=raw=iso(pair[0])}
@@ -323,7 +372,6 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
    a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%'
    a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(pair[0]),j,oldWeek?'legacy':'modern')
   }
-  scale()
   hits=[];if(!useAxis)draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1',legacy:oldWeek})
   if(extra){
    const copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0)
@@ -406,8 +454,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  d.ondrop=e=>{e.preventDefault();e.stopPropagation();if(e.dataTransfer.files.length){if(!importContext()){setOptions(true);report('更新方式を選び、もう一度ファイルをドロップしてください')}else load(null,e.dataTransfer.files[0])}}
  c.onclick=e=>{
   if(e.pointerType==='pen'||editor.active())return
-  const box=c.getBoundingClientRect(),scale=Math.min(box.width/c.width,box.height/c.height)
-  const x=(e.clientX-box.left-box.width/2)/scale/2+c.width/4,y=(e.clientY-box.top-box.height/2)/scale/2+560
+  const box=c.getBoundingClientRect();
+  const x=(e.clientX-box.left)/box.width*c.width/2,y=(e.clientY-box.top)/box.height*c.height/2
   const hit=hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   if(hit)return inspectEvent(period({asset:{name}}),hit.event)
   let j
