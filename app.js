@@ -102,7 +102,7 @@
     grouping.ordered.forEach(n=>{
       const parent=grouping.parents.get(n.id);if(parent&&!expanded(parent))return;const list=parent?copyContainers.get(parent):rootList;
       const btn=document.createElement('button');btn.type='button';btn.className='note-item'+(n.id===activeId?' selected':'');btn.setAttribute('role','option');btn.setAttribute('aria-selected',String(n.id===activeId));
-      const glyph=document.createElement('span');glyph.className='note-glyph';glyph.innerHTML='<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg>';
+      const glyph=document.createElement('span');glyph.className='note-glyph';glyph.append(window.TTStart.noteIcon(window.TTStart.noteKind(n)));
       const box=document.createElement('span');box.className='note-summary';const title=document.createElement('strong');R.highlight(title,safeTitle(n),$('search').value);const desc=document.createElement('p');desc.textContent=(n.body||n.pages.flatMap(p=>(p.texts||[]).map(t=>t.text)).join(' ')).trim().replace(/\s+/g,' ').slice(0,90)||((n.pages||[]).some(p=>p.strokes.length)?'✎ 手書きメモ':'タップして編集');const date=document.createElement('small');date.textContent=formatDate(n.updatedAt);const footer=document.createElement('span');footer.className='note-card-footer';footer.append(date);window.TTStart.folderBadge(footer,n,folderPath);const recording=window.TTRecordings?.badge(n);if(recording)footer.append(recording);box.append(title,desc,footer);btn.append(glyph,box);btn.addEventListener('click',async e=>{if(noteSelection?.select(n.id,e))return;if(!await selectNote(n.id))return;if(search){const view=(n.lists?.shopping||[]).some(x=>searchKey(x.text).includes(search))?'shopping':(n.lists?.todo||[]).some(x=>searchKey(x.text).includes(search))?'todo':searchKey(n.body).includes(search)?'text':n.pages.some(p=>[p.ocr?.text,p.handwriting?.text,...Object.values(p.handwritingResults||{}).map(r=>r.text)].some(t=>searchKey(t).includes(search)))?'handwriting':(n.transcripts||[]).some(t=>searchKey(t.text).includes(search))?'audio':null;if(view==='text')chooseInputMode('text',false);else if(view)setTab(view,false);}});const row=document.createElement('div');row.className='note-list-row';const actions=document.createElement('div');actions.className='note-list-actions';for(const [label,action] of [['名前変更',()=>renameNote(n.id)],['削除',()=>deleteNote(n.id)]]){const actionButton=document.createElement('button');actionButton.type='button';actionButton.textContent=label;actionButton.setAttribute('aria-label',safeTitle(n)+'を'+label);actionButton.onclick=action;actions.append(actionButton);}row.append(btn,actions);noteSelection?.decorate(row,n);list.append(row);if(grouping.groups.has(n.id)){const details=document.createElement('details');details.className='legacy-copy-group';details.open=expanded(n.id);const summary=document.createElement('summary');summary.textContent='以前の競合コピー '+grouping.groups.get(n.id).length+'件（内容を保管）';const hint=document.createElement('p');hint.textContent='以前の自動複製です。内容は統合・削除せず保管しています。開いて確認・編集できます。';const children=document.createElement('div');details.append(summary,hint,children);rootList.append(details);copyContainers.set(n.id,children);details.ontoggle=()=>{if(details.open===openCopyGroups.has(n.id))return;if(details.open)openCopyGroups.add(n.id);else openCopyGroups.delete(n.id);if(!search&&!grouping.groups.get(n.id).some(x=>x.id===activeId))renderList();};}if(search){n.pages.forEach((p,i)=>{for(const t of p.texts||[]){if(!searchKey(t.text).includes(search))continue;const hit=document.createElement('button');hit.className='page-search-hit';R.highlight(hit,'↳ '+(i+1)+'ページ：'+R.snippet(t.text,$('search').value),$('search').value);hit.onclick=async()=>{if(!await selectNote(n.id))return;await switchPage(i);const p=notePage();if(p.canvas.mode==='infinite'){p.canvas={...p.canvas,x:t.x-30,y:t.y-60,zoom:1};applyCanvas();}renderPage();$('paper').scrollIntoView({block:'start'});};list.append(hit);}});n.pages.forEach((p,i)=>{if([p.ocr?.text,p.handwriting?.text,...Object.values(p.handwritingResults||{}).map(r=>r.text)].some(t=>searchKey(t).includes(search))){const hit=document.createElement('button');hit.className='page-search-hit';R.highlight(hit,'↳ 手書き '+(i+1)+'ページ：'+R.snippet([p.handwriting?.text,p.ocr?.text,...Object.values(p.handwritingResults||{}).map(r=>r.text)].filter(Boolean).join('\n'),$('search').value),$('search').value);hit.title='クリックして右側に元の手書きページを表示';hit.addEventListener('click',()=>openHandwritingSource(n.id,p.id));list.append(hit);}});for(const t of n.transcripts||[]){if(searchKey(t.text).includes(search)){const hit=document.createElement('button');hit.className='page-search-hit';R.highlight(hit,'↳ 音声 '+t.name+'：'+R.snippet(t.text,$('search').value),$('search').value);hit.onclick=async()=>{if(!await selectNote(n.id))return;setTab('audio');requestAnimationFrame(()=>document.getElementById('transcript-'+t.id)?.scrollIntoView({block:'center'}));};list.append(hit);}}}
     });
   }
@@ -122,7 +122,7 @@
       const fromStart=startScreen?.active();
       if(fromStart){startScreen.close();closeSidebar();$('editor').scrollTop=0;}
       activeId=id;restoreView(n);comparison?.applyView(n);window.TTStorage.setItem('suminote_active',id);
-      $('note-title').value=n.title;$('note-text').value=n.body;$('updated-label').textContent=dateWord(n.updatedAt);$('current-crumb').textContent=safeTitle(n);
+      $('note-title').value=n.title;$('note-title').dataset.noteKind=window.TTStart.noteKind(n);$('note-text').value=n.body;$('updated-label').textContent=dateWord(n.updatedAt);$('current-crumb').textContent=safeTitle(n);
       restoreInputMode(n);
       if(comparison?.active())pageFlow?.render();
       meetingMenus?.renderHints();if(!fromStart)renderList();updateWordCount();renderMoveOptions();M?.render();
@@ -151,7 +151,7 @@
     finishSheetText();editingMode=next;
     if(n&&saveMode&&['todo','shopping'].includes(requested)){
       const view=requested;
-      if(n.listView!==view){n.listsVersion=3;n.listView=view;scheduleSave(n);}
+      if(n.listView!==view){n.listsVersion=3;n.listView=view;$('note-title').dataset.noteKind=window.TTStart.noteKind(n);scheduleSave(n);}
       saveInputMode(n,requested);
     }
     taskLists?.render(requested);
@@ -302,12 +302,19 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc30'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc31'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
+  function findPlannerDiary(monday,j,layout){
+    const modern=findPlannerPaper('W7-'+monday+'.png'),legacy=findPlannerPaper('W9-'+monday+'.png')||findPlannerPaper('W8-'+monday+'.png');
+    const hasText=pair=>pair?.[1].texts?.some(x=>x.id==='tt-day-'+j&&x.text);
+    return layout==='legacy'?(legacy||modern):(hasText(modern)?modern:hasText(legacy)?legacy:modern||legacy);
+  }
   const plannerBridge={
-    find:findPlannerPaper,ensure:ensurePlannerPaper,drawStroke,image:a=>M.image(a),syncNow(){manualSync=true;requestSync(0)},
+    find:findPlannerPaper,ensure:ensurePlannerPaper,drawStroke,image:a=>M.image(a),
+    diary(monday,j,layout){const p=findPlannerDiary(monday,j,layout)?.[1],entry=p?.texts?.find(x=>x.id==='tt-day-'+j);return entry?.text?{text:entry.text,format:window.TTWritingTools.readFormat(entry,p.background.w/1600,20)}:null},
+    syncNow(){manualSync=true;requestSync(0)},
     async persist(n,p){
       if(notes.get(n.id)!==n||n.deleted||!n.pages.includes(p))throw Error('メモが更新されました。手帳を開き直してください')
       scheduleSave(n);await flushChanges();noteEditedHere(n);requestSync(1500);if(n.id===activeId)renderPage()
@@ -334,11 +341,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc30')
+      const mod=await import('./outlook.mjs?v=rc31')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc30')
+      const {openPlanner}=await import('./planner.mjs?v=rc31')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -353,12 +360,7 @@
         }catch{toast('用紙を開けませんでした')}
       },startScreen?.active()?null:mod.period(notePage()?.background),saved,action,(a,monday,j,layout)=>{
         const name='W7-'+monday+'.png'
-        const find=()=>{
-          const modern=findPlannerPaper(name),legacy=findPlannerPaper('W9-'+monday+'.png')||findPlannerPaper('W8-'+monday+'.png');
-          const hasText=pair=>pair?.[1].texts?.some(x=>x.id==='tt-day-'+j&&x.text);
-          // Keep existing diary entries reachable when a new-layout ink page is created.
-          return layout==='legacy'?(legacy||modern):(hasText(modern)?modern:hasText(legacy)?legacy:modern||legacy);
-        }
+        const find=()=>findPlannerDiary(monday,j,layout);
         const found=find()
         if(found){bindDiary(a,...found,j,true);return}
         let creating=false
@@ -385,7 +387,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc30')
+      const {openCalendar}=await import('./calendar.mjs?v=rc31')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -1244,7 +1246,7 @@
     notes.set(id,next);
     if(document.getElementById('tt-planner')&&next.pages?.some(p=>/^[WMTD][0-9]-\d{4}-\d\d-\d\d/.test(p.background?.asset?.name||'')))window.dispatchEvent(new CustomEvent('tt-planner-notes'));
     if(id===activeId&&!next.deleted&&!startIsOpen()){
-      $('note-title').value=next.title;
+      $('note-title').value=next.title;$('note-title').dataset.noteKind=window.TTStart.noteKind(next);
       $('note-text').value=next.body;
       $('current-crumb').textContent=safeTitle(next);
       pageFlow?.render(true);
@@ -3015,7 +3017,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc30')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc31')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3715,7 +3717,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc30').then(mod=>{
+    void import('./outlook.mjs?v=rc31').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

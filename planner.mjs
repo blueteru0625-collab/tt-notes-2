@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc30'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc30'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc30'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc30'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc30'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep} from './planner-layout.mjs?v=rc31'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc31'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc31'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc31'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc31'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -59,7 +59,22 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner button.active{background:#213a55;color:white;border-color:#213a55}
  #tt-planner section{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(245px,19vw,345px);gap:8px;padding:6px;min-height:0;flex:1;position:relative}
  #tt-planner .scroll{height:100%;overflow:auto;min-height:0;min-width:0;overscroll-behavior:contain;overflow-anchor:none}
- #tt-planner .spread{position:relative;margin:auto;box-shadow:0 1px 5px #213a5529}
+ #tt-planner .spread{position:relative;margin:auto;box-shadow:0 1px 5px #213a5529;flex:none}
+ #tt-planner .page-track{min-width:100%;min-height:100%}
+ #tt-planner .page-slot.neighbor-slot{display:none}
+ #tt-planner .scroll.continuous{scrollbar-width:none;overflow:hidden;overscroll-behavior:none}
+ #tt-planner .scroll.continuous::-webkit-scrollbar{display:none}
+ #tt-planner .continuous .page-track{display:flex;flex-direction:column;width:max-content;height:max-content}
+ #tt-planner .continuous.horizontal .page-track{flex-direction:row}
+ #tt-planner .continuous .page-slot{display:flex;align-items:center;justify-content:center;flex:none;width:var(--page-slot-w);height:var(--page-slot-h);position:relative;overflow:hidden}
+ #tt-planner .continuous .page-slot.neighbor-slot{display:flex}
+ #tt-planner .neighbor-paper{position:relative;flex:none;background:#fffefa;box-shadow:0 1px 5px #213a5529;overflow:hidden;pointer-events:none}
+ #tt-planner .neighbor-memos{position:absolute;inset:0;pointer-events:none}
+ #tt-planner .preview-diary{overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-family:sans-serif}
+ #tt-planner .neighbor-slot .page-boundary{font-size:14px;color:#688096}
+ #tt-planner #page-flow{max-width:115px}
+ @media(max-width:600px){#tt-planner #page-flow{max-width:91px}}
+
  #tt-planner canvas{display:block;width:100%;height:100%}
  #tt-planner aside{min-height:0;overflow:auto;overflow-wrap:anywhere;background:#f8fbfd;border:1px solid #dae4ed;border-radius:8px;padding:8px;font-size:var(--agenda-size,14px)}
  #tt-planner aside h4{margin:10px 2px 6px}
@@ -197,11 +212,11 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  <div id="planner-text-controls" class="planner-tool-group body-format-row" data-text-format hidden></div>
  <div class="planner-tool-group"><details id="planner-shapes" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="rect">四角</button><button data-mode="ellipse">円・楕円</button><button data-mode="line">直線</button><button data-mode="arrow">矢印</button><button id="planner-insert-image">画像</button></div></details><input id="planner-image" type="file" accept="image/*" hidden></div>
  <span id="edit-status" role="status"></span><div class="history-actions planner-history"><button id="planner-undo"></button><button id="planner-redo"></button></div></div>
- <section><div class="scroll"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><aside></aside></section>
- <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="display-mode" aria-label="表示サイズ"><option value="auto">画面いっぱい</option><option value="whole">用紙比率</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ <section><div class="scroll" tabindex="0" aria-label="手帳ページ"><div class="page-track"><div class="page-slot neighbor-slot" data-neighbor="-1" aria-hidden="true"><div class="neighbor-paper"><canvas></canvas><div class="neighbor-memos"></div></div><span class="page-boundary" hidden>表示範囲の先頭です</span></div><div class="page-slot current-slot"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><div class="page-slot neighbor-slot" data-neighbor="1" aria-hidden="true"><div class="neighbor-paper"><canvas></canvas><div class="neighbor-memos"></div></div><span class="page-boundary" hidden>表示範囲の末尾です</span></div></div></div><aside></aside></section>
+ <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="page-flow" aria-label="ページの連続表示" title="縦スクロール・横スクロール・1ページ表示"><option value="vertical">連続・縦 ↓</option><option value="horizontal">連続・横 →</option><option value="single">1ページ</option></select><select id="display-mode" aria-label="表示サイズ"><option value="auto">画面いっぱい</option><option value="whole">用紙比率</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
- const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
+ const q=s=>d.querySelector(s),c=q('.spread canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
  let pair,name,busy=false,hits=[],spec,activeLayout=null,redrawPaper=null,drawKey=''
  let importKind=null,pickerContext=null;
  const cancelled=q('#include-cancelled'),importActions=q('#import-actions'),importChoices=[...d.querySelectorAll('[data-import]')];
@@ -236,7 +251,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  function refreshFromCloud(){
   clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{
    if(!d.open)return
-   if(busy||editor.active()||d.querySelector('[data-pending],textarea:invalid')||d.contains(document.activeElement)&&document.activeElement?.tagName==='TEXTAREA'){refreshFromCloud();return}
+   if(busy||editor.active()||pageMoving()||d.querySelector('[data-pending],textarea:invalid')||d.contains(document.activeElement)&&document.activeElement?.tagName==='TEXTAREA'){refreshFromCloud();return}
    titles.checked=api.titles;show();cloudStatus()
   },180);
  }
@@ -247,31 +262,131 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   const u=Math.min(spread.clientWidth/(c.width/2||1600),spread.clientHeight/(c.height/2||1120)),v=spread.clientHeight/(c.height/2||1120)
   for(const a of ruled.children){const fmt=a.ttPlannerFormat||{},f=Math.max(7,(fmt.size||20)*u);a.style.fontSize=f+'px';a.style.lineHeight=Math.max(f*1.18,27*v)+'px';a.style.setProperty('--memo-font',f+'px')}
  }
- const scroll=q('.scroll'),section=q('section'),opts=q('#options'),small=matchMedia('(max-width:900px)').matches
- let zoom=1,fit='page'
+ const scroll=q('.scroll'),section=q('section'),opts=q('#options'),small=matchMedia('(max-width:900px)').matches,track=q('.page-track');
+ const previewSlots=[...track.querySelectorAll('.neighbor-slot')];
+ let zoom=1,fit='page',pageFlow='vertical',continuous=false,layoutKey='',previewKey='',viewSize=null,pageTimer=0,pageFrame=0,gesture=null,lastTouch=null,suppressClick=0;
+ try{const stored=globalThis.TTStorage?.getItem('tt_view_page_flow');if(['vertical','horizontal','single'].includes(stored))pageFlow=stored}catch{}
+ const flow=q('#page-flow');flow.value=pageFlow;
+ const pageMoving=()=>!!(pageTimer||pageFrame||lastTouch?.moved||gesture);
+ const horizontal=()=>pageFlow==='horizontal';
+ const stride=()=>horizontal()?scroll.clientWidth:scroll.clientHeight;
+ const pageOffset=()=>horizontal()?scroll.scrollLeft:scroll.scrollTop;
+ function setPageOffset(value){if(horizontal()){scroll.scrollLeft=value;scroll.scrollTop=0}else{scroll.scrollTop=value;scroll.scrollLeft=0}}
+ function cancelPageMove(){clearTimeout(pageTimer);cancelAnimationFrame(pageFrame);pageTimer=pageFrame=0}
+ function centerPage(){if(continuous)setPageOffset(stride())}
+ function canPageMove(){return !!(continuous&&d.open&&pair&&!busy&&!editor.active()&&valid()&&!d.querySelector('[data-pending]')&&!document.activeElement?.closest?.('#ruled textarea,.planner-text-box'))}
+ function shifted(direction){return pair&&plannerShiftPeriod(t,iso(pair[0]),direction)}
+ function settlePage(forced=0){
+  cancelPageMove();if(!continuous)return;
+  if(!canPageMove()){centerPage();return}
+  const span=stride(),from=pageOffset();if(!span)return;
+  let step=forced||plannerSnapStep(from,span),next=step?shifted(step):null;
+  if(!next)step=0;
+  const to=(1+step)*span;
+  const finish=()=>{pageFrame=0;if(step&&canPageMove())go(next);else centerPage()};
+  if(Math.abs(from-to)<1){finish();return}
+  const start=performance.now(),duration=170;
+  function tick(now){
+   if(!d.open||!continuous){pageFrame=0;return}
+   const p=Math.min(1,(now-start)/duration);setPageOffset(from+(to-from)*(1-Math.pow(1-p,3)));
+   if(p<1)pageFrame=requestAnimationFrame(tick);else finish();
+  }
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){setPageOffset(to);finish()}else pageFrame=requestAnimationFrame(tick);
+ }
+ function movePage(delta,wheel=false){
+  if(!canPageMove())return false;
+  cancelPageMove();const span=stride(),step=Math.sign(delta);
+  // A physical mouse wheel notch should be sufficient to reach the next page;
+  // trackpad and touch motion retain their proportional movement.
+  if(wheel&&Math.abs(delta)>=45)delta=step*Math.max(Math.abs(delta),span*.25);
+  setPageOffset(Math.max(0,Math.min(2*span,pageOffset()+delta)));
+  return true
+ }
+ const previewImages=new Map(),pendingImages=new Set(),previewScratch=document.createElement('canvas');
+ let previewFrame=0;
+ function clearPreviews(){
+  cancelAnimationFrame(previewFrame);previewFrame=0;previewKey='';
+  for(const slot of previewSlots){const cv=slot.querySelector('canvas');cv.width=cv.height=1;slot.querySelector('.neighbor-memos').replaceChildren()}
+  previewScratch.width=previewScratch.height=1;
+ }
+ function previewImage(asset){
+  if(!asset?.id||!bridge.image||previewImages.has(asset.id)||pendingImages.has(asset.id)||pendingImages.size>=8)return;
+  pendingImages.add(asset.id);Promise.resolve().then(()=>bridge.image(asset)).then(img=>{
+   previewImages.set(asset.id,img);if(previewImages.size>20)previewImages.delete(previewImages.keys().next().value);
+   if(d.open&&continuous&&!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;if(continuous&&viewSize)renderPreviews(viewSize)});
+  }).catch(()=>{}).finally(()=>pendingImages.delete(asset.id));
+ }
+ function renderPreviews(size){
+  const W=globalThis.TTWritingTools,C=globalThis.SumiCanvas;
+  for(const slot of previewSlots){
+   const day=shifted(Number(slot.dataset.neighbor)),paper=slot.querySelector('.neighbor-paper'),boundary=slot.querySelector('.page-boundary'),cv=paper.querySelector('canvas'),fields=paper.querySelector('.neighbor-memos');
+   paper.hidden=!day;boundary.hidden=!!day;fields.replaceChildren();if(!day){cv.width=cv.height=1;continue}
+   paper.style.width=size.width+'px';paper.style.height=size.height+'px';
+   try{
+    const desc=describe(day),ctx=previewScratch.getContext('2d'),factors=plannerTextFactors(size.width,size.height,c.width,c.height);
+    withPlannerText(ctx,factors,()=>{
+     drawScene(previewScratch,desc,(day,m,layout)=>{
+      const {monday,j}=dayBinding(day),data=bridge.diary?.(monday,j,layout);if(!data?.text)return;
+      const a=document.createElement('div');a.className='preview-diary';a.textContent=data.text;positionMemo(a,m);
+      const f=data.format||{},u=Math.min(size.width/(c.width/2),size.height/(c.height/2)),sz=Math.max(7,(f.size||20)*u);
+      W.applyTextStyle(a,f);a.style.fontSize=sz+'px';a.style.lineHeight=Math.max(sz*1.18,27*size.height/(c.height/2))+'px';fields.append(a);
+     });
+     try{paint(ctx,desc.v,api.events(desc.v))}catch{}
+     const p=bridge.find(desc.name)?.[1],g=p?.background;
+     if(p&&g?.w>0&&g?.h>0&&C){
+      ctx.save();ctx.setTransform(previewScratch.width/g.w,0,0,previewScratch.height/g.h,-g.x*previewScratch.width/g.w,-g.y*previewScratch.height/g.h);
+      const entries=C.layerEntries(p).filter(x=>x.kind!=='texts'||!x.item.id.startsWith('tt-day-'));
+      C.drawLayerEntries(ctx,entries,bridge.drawStroke,previewImages);const body=C.bodyText(p);if(body)C.drawTexts(ctx,{texts:[body]});ctx.restore();
+      // Bounded image prefetch; full-resolution objects load when the page becomes active.
+      for(const o of (p.objects||[]).slice(0,8))previewImage(o.asset);
+     }
+    });
+    const ratio=Math.min(1,Math.max(.5,size.width/previewScratch.width,size.height/previewScratch.height));
+    cv.width=Math.max(1,Math.round(previewScratch.width*ratio));cv.height=Math.max(1,Math.round(previewScratch.height*ratio));cv.getContext('2d').drawImage(previewScratch,0,0,cv.width,cv.height);
+   }catch(e){console.warn('手帳の前後ページを準備できません',e.message);cv.width=cv.height=1;fields.textContent='ページを移動して表示'}
+  }
+  previewScratch.width=previewScratch.height=1;
+ }
  const viewWidth=q('#display-mode');if(!['auto','whole','readable'].includes(displayMode))displayMode='auto';viewWidth.value=displayMode;
  function dimensions(){
   return plannerDisplaySize({width:scroll.offsetWidth,height:scroll.offsetHeight,ratio:c.width/c.height,displayMode,fit,zoom,readableWidth:axis==='h'&&['M1','W8','W1'].includes(t)?1120:axis==='h'&&t==='T1'?850:750});
  }
  viewWidth.onchange=()=>{displayMode=viewWidth.value;try{globalThis.TTStorage?.setItem('tt_view_size',displayMode)}catch{}change('page')};
- function resize(){
-  if(!c.width||!scroll.offsetWidth||!scroll.offsetHeight)return
-  const size=dimensions();
-  spread.style.width=size.width+'px';spread.style.height=size.height+'px'
-  scroll.style.overflow=displayMode==='auto'&&fit==='page'&&zoom<=1?'hidden':'auto';
-  q('#zoom').textContent=zoom!==1?Math.round(zoom*100)+'%':fit==='width'?'横合わせ':fit==='height'?'縦合わせ':displayMode==='readable'?'読みやすく':displayMode==='auto'?'画面いっぱい':'用紙比率'
-  scale()
+ flow.onchange=()=>{
+  if(busy||editor.active()||!valid()){flow.value=pageFlow;return}
+  cancelPageMove();pageFlow=flow.value;try{globalThis.TTStorage?.setItem('tt_view_page_flow',pageFlow)}catch{}
+  resize(true)
+ };
+ function resize(recenter=false){
+  if(!c.width||!scroll.offsetWidth||!scroll.offsetHeight)return;
+  const size=dimensions();viewSize=size;
+  spread.style.width=size.width+'px';spread.style.height=size.height+'px';
+  const enabled=!!(pair&&redrawPaper&&pageFlow!=='single'&&fit==='page'&&Math.abs(zoom-1)<1e-5&&size.width<=scroll.offsetWidth&&size.height<=scroll.offsetHeight);
+  const nextLayout=enabled?pageFlow+':'+scroll.offsetWidth+':'+scroll.offsetHeight:'single',changed=layoutKey!==nextLayout;
+  continuous=enabled;layoutKey=nextLayout;scroll.classList.toggle('continuous',enabled);scroll.classList.toggle('horizontal',enabled&&horizontal());
+  track.style.setProperty('--page-slot-w',scroll.offsetWidth+'px');track.style.setProperty('--page-slot-h',scroll.offsetHeight+'px');
+  scroll.style.overflow=enabled||displayMode==='auto'&&fit==='page'&&zoom<=1?'hidden':'auto';
+  flow.title=enabled?'スクロールすると前後の期間に吸い付きます':pageFlow==='single'?'1ページ表示':'標準表示に戻すと連続スクロールを再開します';
+  q('#zoom').textContent=zoom!==1?Math.round(zoom*100)+'%':fit==='width'?'横合わせ':fit==='height'?'縦合わせ':displayMode==='readable'?'読みやすく':displayMode==='auto'?'画面いっぱい':'用紙比率';
+  scale();
   const factors=plannerTextFactors(size.width,size.height,c.width,c.height),key=factors.x.toFixed(5)+':'+factors.y.toFixed(5);
   if(redrawPaper&&drawKey!==key){drawKey=key;redrawPaper(factors);editor.render()}
+  if(enabled){
+   const pk=name+'|'+size.width+'|'+size.height+'|'+pageFlow;
+   if(previewKey!==pk){previewKey=pk;renderPreviews(size)}
+   if(changed||recenter){cancelPageMove();centerPage()}
+  }else if(changed){cancelPageMove();clearPreviews();scroll.scrollLeft=scroll.scrollTop=0}
  }
- const observer=new ResizeObserver(resize);observer.observe(scroll)
+ const observer=new ResizeObserver(()=>resize());observer.observe(scroll);
  function keepAnchor(anchor,x,y){
+  if(continuous){centerPage();return}
   const box=spread.getBoundingClientRect();
   scroll.scrollLeft+=box.left+anchor.x*box.width-x;
   scroll.scrollTop+=box.top+anchor.y*box.height-y;
  }
  function change(mode,factor=1,x,y,anchor=null){
   if(editor.active()||busy)return;
+  if(continuous){cancelPageMove();centerPage()}
   const r=scroll.getBoundingClientRect();x??=r.left+r.width/2;y??=r.top+r.height/2;
   anchor??=plannerAnchor(spread.getBoundingClientRect(),x,y);
   if(mode==='custom')zoom=plannerZoom(zoom,factor);else{fit=mode;zoom=1}
@@ -281,18 +396,40 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  q('#plus').onclick=()=>change('custom',1.25)
  q('#zoom').onclick=()=>change('page')
  q('#fit').onchange=e=>{if(e.target.value)change(e.target.value);e.target.value=''}
- scroll.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();e.stopPropagation();change('custom',Math.exp(-Math.max(-160,Math.min(160,e.deltaY))*(e.deltaMode===1?.035:.006)),e.clientX,e.clientY)},{passive:false});
+ scroll.addEventListener('wheel',e=>{
+  if(e.ctrlKey||e.metaKey){e.preventDefault();e.stopPropagation();change('custom',Math.exp(-Math.max(-160,Math.min(160,e.deltaY))*(e.deltaMode===1?.035:.006)),e.clientX,e.clientY);return}
+  if(!continuous||e.target.closest('textarea')&&document.activeElement===e.target)return;
+  const delta=(horizontal()&&Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY||e.deltaX)*(e.deltaMode===1?24:e.deltaMode===2?stride():1);
+  if(!delta)return;
+  e.preventDefault();if(movePage(delta,true))pageTimer=setTimeout(()=>{pageTimer=0;settlePage()},110)
+ },{passive:false});
+ scroll.addEventListener('keydown',e=>{
+  if(!continuous||e.target.closest('textarea,input,button,select,[contenteditable]'))return;
+  const dir=['PageDown','ArrowDown','ArrowRight'].includes(e.key)?1:['PageUp','ArrowUp','ArrowLeft'].includes(e.key)?-1:0;
+  if(dir&&canPageMove()){e.preventDefault();settlePage(dir)}
+ });
  // Touch gestures are handled on the viewport rather than browser-page zoom.
- let gesture=null,lastTouch=null,suppressClick=0;
  const touchPair=ts=>({x:(ts[0].clientX+ts[1].clientX)/2,y:(ts[0].clientY+ts[1].clientY)/2,distance:Math.max(1,Math.hypot(ts[0].clientX-ts[1].clientX,ts[0].clientY-ts[1].clientY))});
- function startPinch(e){if(editor.active()||busy)return;const p=touchPair(e.touches);gesture={...p,anchor:plannerAnchor(spread.getBoundingClientRect(),p.x,p.y),startZoom:zoom};lastTouch=null;suppressClick=Date.now()+500;if(e.cancelable)e.preventDefault()}
- scroll.addEventListener('touchstart',e=>{if(e.touches.length>=2){startPinch(e);return}if(e.touches.length===1&&!e.target.closest('textarea,input,[contenteditable]'))lastTouch={x:e.touches[0].clientX,y:e.touches[0].clientY,moved:false}}, {passive:false});
+ function startPinch(e){if(editor.active()||busy)return;if(continuous){cancelPageMove();centerPage()}const p=touchPair(e.touches);gesture={...p,anchor:plannerAnchor(spread.getBoundingClientRect(),p.x,p.y),startZoom:zoom};lastTouch=null;suppressClick=Date.now()+500;if(e.cancelable)e.preventDefault()}
+ scroll.addEventListener('touchstart',e=>{
+  if(e.touches.length>=2){startPinch(e);return}
+  if(e.touches.length===1&&(!e.target.closest('textarea,input,[contenteditable]')||spread.dataset.inputMode==='browse'&&e.target.closest('#ruled textarea')&&document.activeElement!==e.target)){
+   if(continuous)cancelPageMove();lastTouch={x:e.touches[0].clientX,y:e.touches[0].clientY,moved:false}
+  }
+ },{passive:false});
  scroll.addEventListener('touchmove',e=>{
   if(e.touches.length>=2){if(!gesture)startPinch(e);if(!gesture)return;if(e.cancelable)e.preventDefault();const p=touchPair(e.touches);zoom=plannerZoom(gesture.startZoom,p.distance/gesture.distance);resize();keepAnchor(gesture.anchor,p.x,p.y);suppressClick=Date.now()+500;return}
   if(gesture){if(e.cancelable)e.preventDefault();return}
-  if(lastTouch&&e.touches.length===1&&!editor.active()){const p=e.touches[0],dx=lastTouch.x-p.clientX,dy=lastTouch.y-p.clientY;if(lastTouch.moved||Math.hypot(dx,dy)>6){if(e.cancelable)e.preventDefault();scroll.scrollLeft+=dx;scroll.scrollTop+=dy;lastTouch={x:p.clientX,y:p.clientY,moved:true};suppressClick=Date.now()+500}}
+  if(lastTouch&&e.touches.length===1&&!editor.active()){
+   const p=e.touches[0],dx=lastTouch.x-p.clientX,dy=lastTouch.y-p.clientY;
+   if(lastTouch.moved||Math.hypot(dx,dy)>6){if(e.cancelable)e.preventDefault();if(continuous)movePage(horizontal()?dx:dy);else{scroll.scrollLeft+=dx;scroll.scrollTop+=dy}lastTouch={x:p.clientX,y:p.clientY,moved:true};suppressClick=Date.now()+500}
+  }
  },{passive:false});
- const finishTouch=e=>{if(gesture||lastTouch?.moved){suppressClick=Date.now()+400;if(e.cancelable)e.preventDefault()}if(e.touches.length<2)gesture=null;lastTouch=null};
+ const finishTouch=e=>{
+  const moved=lastTouch?.moved,wasPinch=!!gesture;if(wasPinch||moved){suppressClick=Date.now()+400;if(e.cancelable)e.preventDefault()}
+  if(e.touches.length<2)gesture=null;lastTouch=null;
+  if(continuous&&!wasPinch){if(moved)settlePage();else if(Math.abs(pageOffset()-stride())>1)settlePage()}
+ };
  scroll.addEventListener('touchend',finishTouch,{passive:false});scroll.addEventListener('touchcancel',finishTouch,{passive:false});
  scroll.addEventListener('click',e=>{if(Date.now()<suppressClick&&e.pointerType!=='mouse'){e.preventDefault();e.stopImmediatePropagation()}},true);
  function listState(hide){
@@ -335,69 +472,66 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
    show()
   }else{memoMode.value=noMemo?'off':'on';weekMode.value=weekdays?'5':'7';axisMode.value=axis}
  }
- function show(){
-  const work=weekdays&&['W8','W1'].includes(t)
-  weekMode.hidden=!['W8','W1'].includes(t)
-  date.value=raw
-  pair=range(t,raw,1)[0];
-  const monday=iso(pair[0]),legacy=q('#legacy-week'),hasLegacy=saved.has('W9-'+monday+'.png')||saved.has('W8-'+monday+'.png')||!!bridge.find('W9-'+monday+'.png')||!!bridge.find('W8-'+monday+'.png');
-  const weekMonday=iso(range('W8',raw,1)[0][0]),hasOld=saved.has('W9-'+weekMonday+'.png')||saved.has('W8-'+weekMonday+'.png')||!!bridge.find('W9-'+weekMonday+'.png')||!!bridge.find('W8-'+weekMonday+'.png');
-  legacy.hidden=!hasOld;legacy.disabled=!hasOld;
-  if(oldWeek&&t==='W8'&&!hasLegacy)oldWeek=false;
-  if(![...viewMode.options].some(o=>o.value===t)&&!oldWeek){const extra=document.createElement('option');extra.value=t;extra.textContent='保存済み用紙';extra.dataset.oldFormat='true';viewMode.append(extra)}
-  for(const extra of viewMode.querySelectorAll('[data-old-format]'))if(extra.value!==t)extra.remove();
-  viewMode.value=t==='W8'&&oldWeek?'legacy':t;
-  viewMenus.forEach(menu=>menu.refresh());
-  oldOriginal=oldWeek&&!saved.has('W9-'+monday+'.png')&&!bridge.find('W9-'+monday+'.png')&&(saved.has('W8-'+monday+'.png')||!!bridge.find('W8-'+monday+'.png'));
-  name=(t==='W8'?(oldWeek?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+monday+'.png'
-  if(work){pair[1]=new Date(+pair[0]+4*86400000);if(raw>iso(pair[1]))date.value=raw=iso(pair[0])}
-  const useAxis=axis==='h'||t!=='W8'&&!legacyOther,extra=!useAxis&&!noMemo&&['W1','T1','D1','M1'].includes(t)
-  const suffix=(useAxis?[work?'work':'',noMemo?'nomemo':'spread','axis-'+axis]:[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?raw:'']).filter(Boolean).join('-')
-  if(suffix)name=name.replace(/\.png$/,'-'+suffix+'.png')
-  c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
-  q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
-  redrawPaper=null;drawKey='';ruled.replaceChildren();spread.classList.toggle('portrait',!useAxis&&!/^W[4568]$/.test(t));activeLayout=null;
-  function memoField(day,m,layout){
-   const a=document.createElement('textarea'),j=(day.getUTCDay()+6)%7;
-   a.setAttribute('aria-label',iso(day)+' 日別メモ');a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;
-   a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%';
-   a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j,layout);
-  }
-  function drawScene(fields){
-   if(useAxis){
-    const v=period({asset:{name}});v.axis=axis;v.noMemo=noMemo;v.work=work;if(work)v.days=5;
-    activeLayout=drawAxis(c,v);
-    if(fields&&!noMemo)for(const b of activeLayout.boxes)if(b.memo)memoField(new Date(+pair[0]+b.j*86400000),b.memo,'modern');
-   }else draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1',legacy:oldWeek});
+ function describe(pageRaw,preferLegacy=oldWeek){
+  const work=weekdays&&['W8','W1'].includes(t),periodPair=range(t,pageRaw,1)[0],first=iso(periodPair[0]);
+  const existing=key=>saved.has(key)||!!bridge.find(key);
+  const oldSaved=existing('W9-'+first+'.png')||existing('W8-'+first+'.png'),legacy=!!preferLegacy&&t==='W8'&&oldSaved;
+  const oldOriginal=legacy&&!existing('W9-'+first+'.png')&&existing('W8-'+first+'.png');
+  if(work){periodPair[1]=new Date(+periodPair[0]+4*86400000);if(pageRaw>iso(periodPair[1]))pageRaw=first}
+  const useAxis=axis==='h'||t!=='W8'&&!legacyOther,extra=!useAxis&&!noMemo&&['W1','T1','D1','M1'].includes(t);
+  const suffix=(useAxis?[work?'work':'',noMemo?'nomemo':'spread','axis-'+axis]:[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?pageRaw:'']).filter(Boolean).join('-');
+  const base=(t==='W8'?(legacy?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+first;
+  const pageName=base+(suffix?'-'+suffix:'')+'.png';
+  const v=period({asset:{name:pageName}});if(useAxis)v.axis=axis;v.noMemo=noMemo||!useAxis&&t==='D1';v.work=work;if(work)v.days=5;
+  return {t,pair:periodPair,raw:pageRaw,name:pageName,work,legacy,oldOriginal,useAxis,extra,suffix,noMemo,v};
+ }
+ // Shared drawing for the full editable page and lightweight read-only neighboring previews.
+ function drawScene(target,p,field){
+  const {t,pair,work,legacy,useAxis,extra,noMemo,v}=p;let layout=null;
+  if(useAxis){
+   layout=drawAxis(target,v);
+   if(field&&!noMemo)for(const b of layout.boxes)if(b.memo)field(new Date(+pair[0]+b.j*86400000),b.memo,'modern');
+  }else draw(target,t,pair,false,{work,noMemo:noMemo||t==='D1',legacy});
   if(extra){
-   const copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0)
-   c.width=3200
-   const ctx=c.getContext('2d');ctx.drawImage(copy,0,0);ctx.scale(2,2)
-   ctx.fillStyle='#fffefa';ctx.fillRect(800,0,800,1120);ctx.fillStyle='#e6ecef';ctx.fillRect(795,0,10,1120)
-   ctx.fillStyle='#203a54';ctx.font='700 30px sans-serif';ctx.fillText('日別メモ',840,87)
-   const n=t==='W1'?(work?5:7):t==='T1'?3:1
-   const first=t==='M1'?new Date(raw+'T00:00:00Z'):pair[0]
+   const copy=document.createElement('canvas');copy.width=target.width;copy.height=target.height;copy.getContext('2d').drawImage(target,0,0);
+   target.width=3200;const ctx=target.getContext('2d');ctx.drawImage(copy,0,0);copy.width=1;copy.height=1;ctx.scale(2,2);
+   ctx.fillStyle='#fffefa';ctx.fillRect(800,0,800,1120);ctx.fillStyle='#e6ecef';ctx.fillRect(795,0,10,1120);
+   ctx.fillStyle='#203a54';ctx.font='700 30px sans-serif';ctx.fillText('日別メモ',840,87);
+   const n=t==='W1'?(work?5:7):t==='T1'?3:1,first=t==='M1'?new Date(p.raw+'T00:00:00Z'):pair[0];
    for(let i=0;i<n;i++){
-    const day=new Date(+first+i*86400000),j=(day.getUTCDay()+6)%7,top=n===7?(i<5?140+i*152:900+(i-5)*90):140+i*940/n
-    ctx.fillStyle='#a2b7c4';ctx.fillRect(828,top,747,1)
-    ctx.fillStyle='#213a55';ctx.font='18px sans-serif';ctx.fillText((day.getUTCMonth()+1)+'/'+day.getUTCDate()+' '+ '月火水木金土日'[j],830,top+25)
-    const lines=j<5?4:2
-    ctx.fillStyle='#d3dee5'
-    for(let l=1;l<=lines;l++)ctx.fillRect(910,top+32*l,650,1)
-    if(fields){const a=document.createElement('textarea')
-    a.setAttribute('aria-label',iso(day)+' 日別メモ')
-    a.style.cssText='position:absolute;left:56.875%;width:40.625%;top:'+top/11.2+'%;height:'+lines*32/11.2+'%'
-    ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j)}
+    const day=new Date(+first+i*86400000),j=(day.getUTCDay()+6)%7,top=n===7?(i<5?140+i*152:900+(i-5)*90):140+i*940/n;
+    ctx.fillStyle='#a2b7c4';ctx.fillRect(828,top,747,1);
+    ctx.fillStyle='#213a55';ctx.font='18px sans-serif';ctx.fillText((day.getUTCMonth()+1)+'/'+day.getUTCDate()+' '+ '月火水木金土日'[j],830,top+25);
+    const lines=j<5?4:2;ctx.fillStyle='#d3dee5';for(let l=1;l<=lines;l++)ctx.fillRect(910,top+32*l,650,1);
+    field?.(day,{x:910,w:650,y:top,h:lines*32});
    }
   }
+  if(field&&!useAxis&&t==='W8'&&!noMemo)for(let j=0;j<(work?5:7);j++){
+   const m=legacy?{x:910,w:650,y:work?140+j*188:j<5?140+j*152:900+(j-5)*90,h:j<5?128:64}:weeklyLayout(work,false).memo(j);
+   field(new Date(+pair[0]+j*86400000),m,legacy?'legacy':'modern');
   }
-  drawScene(true);
-  if(!useAxis&&t==='W8'&&!noMemo)for(let j=0;j<(work?5:7);j++){
-   const a=document.createElement('textarea'),m=oldWeek?{x:910,w:650,y:work?140+j*188:j<5?140+j*152:900+(j-5)*90,h:j<5?128:64}:weeklyLayout(work,false).memo(j)
-   a.setAttribute('aria-label',iso(new Date(+pair[0]+j*86400000))+' 日別メモ')
-   a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%'
-   a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(pair[0]),j,oldWeek?'legacy':'modern')
+  return layout;
+ }
+ function dayBinding(day){const j=(day.getUTCDay()+6)%7;return {monday:iso(new Date(+day-j*86400000)),j}}
+ function positionMemo(a,m){a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%'}
+ function show(){
+  cancelPageMove();
+  const page=describe(raw),{work,useAxis,extra,suffix}=page;
+  weekMode.hidden=!['W8','W1'].includes(t);date.value=raw=page.raw;pair=page.pair;name=page.name;oldWeek=page.legacy;oldOriginal=page.oldOriginal;
+  const weekMonday=iso(range('W8',raw,1)[0][0]),hasOld=saved.has('W9-'+weekMonday+'.png')||saved.has('W8-'+weekMonday+'.png')||!!bridge.find('W9-'+weekMonday+'.png')||!!bridge.find('W8-'+weekMonday+'.png')
+  const legacy=q('#legacy-week');legacy.hidden=!hasOld;legacy.disabled=!hasOld;
+  if(![...viewMode.options].some(o=>o.value===t)&&!oldWeek){const extra=document.createElement('option');extra.value=t;extra.textContent='保存済み用紙';extra.dataset.oldFormat='true';viewMode.append(extra)}
+  for(const extra of viewMode.querySelectorAll('[data-old-format]'))if(extra.value!==t)extra.remove();
+  viewMode.value=t==='W8'&&oldWeek?'legacy':t;viewMenus.forEach(menu=>menu.refresh());
+  c.style.cursor=['M1','W8'].includes(t)?'pointer':'default';
+  q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1]);
+  redrawPaper=null;drawKey='';previewKey='';ruled.replaceChildren();spread.classList.toggle('portrait',!useAxis&&!/^W[4568]$/.test(t));activeLayout=null;
+  function memoField(day,m,layout){
+   const a=document.createElement('textarea'),{monday,j}=dayBinding(day);
+   a.setAttribute('aria-label',iso(day)+' 日別メモ');a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;
+   positionMemo(a,m);a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,monday,j,layout);
   }
+  activeLayout=drawScene(c,page,memoField);
   const template=document.createElement('canvas');template.width=c.width;template.height=c.height;template.getContext('2d').drawImage(c,0,0)
   spec={name,width:c.width,height:c.height,title:'手帳 '+iso(pair[0])+' '+({'W8':'週','W1':'週間時間割','M1':'月','T1':'3日','D1':'1日'}[t]||t)+(suffix?' '+suffix:''),blob:()=>new Promise((resolve,reject)=>template.toBlob(b=>b?resolve(b):reject(Error('用紙画像を作成できません')),'image/png'))}
   editor.update(spec)
@@ -405,9 +539,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   importState();sourceInfo();q('#clear').hidden=!api.info
   if(!busy)report([api.info||'ICS未読込',api.cloudStatus].filter(Boolean).join(' ／ '))
   try{
-   const v=period({asset:{name}});v.noMemo=noMemo||!useAxis&&t==='D1';v.work=work;if(work)v.days=5
-   const items=api.events(v)
-   redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{drawScene(false);hits=[];paint(c.getContext('2d'),v,items,hits)});
+   const v=page.v,items=api.events(v)
+   redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{activeLayout=drawScene(c,page);hits=[];paint(c.getContext('2d'),v,items,hits)});
    if(!items.length)agenda.append('この期間に表示する予定はありません')
    const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0')
    let last=-1
@@ -417,8 +550,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
     const b=document.createElement('button');b.textContent=(e.all?'終日':hm(e.a)+'–'+hm(e.b))+' '+e.title
     b.onclick=()=>inspectEvent(v,e);agenda.append(b)
    }
-  }catch(err){agenda.textContent=err.message;redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{drawScene(false);hits=[]})}
-  resize()
+  }catch(err){agenda.textContent=err.message;redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{activeLayout=drawScene(c,page);hits=[]})}
+  resize(true)
  }
  async function sourceFile(ref){
   if(ref?.kind==='drive')return readDriveICS(ref.id);
@@ -494,12 +627,12 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  date.onchange=()=>{if(valid()&&!editor.active()&&!busy)go(date.value);else date.value=raw}
  q('#today').onclick=()=>go(today())
  for(const n of [-1,1])q(n<0?'#prev':'#next').onclick=()=>{
-  const x=new Date(pair[0]);if(t[0]==='M')x.setUTCMonth(x.getUTCMonth()+n);else x.setUTCDate(x.getUTCDate()+n*({W:7,T:3,D:1}[t[0]]));go(iso(x))
+  const next=shifted(n);if(next)go(next)
  }
  q('#write').onclick=async()=>{if(!busy){busy=true;try{await bridge.ensure(spec);d.close();api.reveal();await write(t,raw,name)}catch(e){setOptions(true);report(e.message)}finally{busy=false}}}
  d.oncancel=e=>{if(!opts.hidden&&!busy){setOptions(false);e.preventDefault()}else if(busy||!valid()||editor.active())e.preventDefault()}
  q('#close').onclick=()=>{if(!busy)d.close()}
- d.onclose=()=>{observer.disconnect();clearTimeout(refreshTimer);window.removeEventListener('tt-calendar-status',cloudStatus);window.removeEventListener('tt-calendar-change',refreshFromCloud);window.removeEventListener('tt-planner-notes',refreshFromCloud);d.remove()}
+ d.onclose=()=>{cancelPageMove();clearPreviews();previewImages.clear();observer.disconnect();clearTimeout(refreshTimer);window.removeEventListener('tt-calendar-status',cloudStatus);window.removeEventListener('tt-calendar-change',refreshFromCloud);window.removeEventListener('tt-planner-notes',refreshFromCloud);d.remove()}
  if(!initial){raw=today();t='W8'}
  d.showModal();show();cloudStatus();void api.syncCalendar?.(true)
  if(['prev','today','next'].includes(action))q('#'+action).click()

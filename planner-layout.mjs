@@ -128,3 +128,19 @@ export function withPlannerText(ctx,{x,y},draw){
   return draw();
  }finally{names.forEach((k,i)=>{if(own[i])Object.defineProperty(ctx,k,own[i]);else delete ctx[k]})}
 }
+
+// Adjacent periods use the existing calendar grouping and bounds without a finite page list.
+export function plannerShiftPeriod(t,first,direction){
+ const d=new Date(first+'T00:00:00Z'),step=Math.sign(direction);
+ if(!Number.isFinite(+d)||!step)return null;
+ if(t[0]==='M'){d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step)}
+ else if(['W','T','D'].includes(t[0]))d.setUTCDate(d.getUTCDate()+step*({W:7,T:3,D:1}[t[0]]));
+ else return null;
+ return d.getUTCFullYear()>=1001&&d.getUTCFullYear()<=9998?d.toISOString().slice(0,10):null;
+}
+// A short movement snaps back; a deliberate swipe or wheel gesture lands on a neighbor.
+export function plannerSnapStep(offset,stride,threshold=.20){
+ if(!(stride>0))return 0;
+ const distance=offset/stride-1;
+ return Math.abs(distance)>=threshold?Math.sign(distance):0;
+}

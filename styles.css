@@ -1759,3 +1759,22 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .start-search-row .start-search{flex:1 1 180px;max-width:330px;min-width:0}
 .start-sort{max-width:100%;min-width:0;min-height:40px;padding:7px 8px;border:1px solid #cbdbe6;border-radius:8px;background:#fff;color:#29435a;font-size:13px}
 @media(max-width:760px){.start-search-row{gap:6px}.start-search-row .start-search,.start-sort{width:100%;max-width:none;flex:1 1 100%;min-height:36px}.start-sort{font-size:12px}}
+
+/* Distinct, consistent Note-type icons in navigation, list headings and titles. */
+.note-type-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;vertical-align:middle;width:20px;height:20px;color:inherit}
+.note-type-icon svg{width:100%;height:100%;stroke-width:1.65;stroke:currentColor;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.note-type-note{color:#4b6988}.note-type-calendar{color:#247d9c}.note-type-todo{color:#488061}.note-type-shopping{color:#9a7042}.note-type-all{color:#506a80}
+.start-tabs button,.start-header #start-heading,.start-card-title,.start-new-options button{display:flex;align-items:center;gap:8px;min-width:0}
+.start-header #start-heading .note-type-icon{width:26px;height:26px}
+.start-card-title .note-type-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.start-card-title .note-type-icon{width:17px;height:17px}
+.start-new-options .note-type-icon{width:18px;height:18px}
+.start-tabs button[aria-selected=true] .note-type-icon{color:#213a55}
+.start-tabs .note-type-label{min-width:0;overflow-wrap:anywhere}
+.note-glyph .note-type-icon{width:20px;height:20px}
+.title-input[data-note-kind]{background-position:left center;background-repeat:no-repeat;background-size:24px 24px;padding-left:32px!important}
+@media(max-width:760px){.start-tabs button{gap:5px}.start-tabs .note-type-icon{width:16px;height:16px}.start-header #start-heading{gap:5px}.start-header #start-heading .note-type-icon{width:19px;height:19px}.title-input[data-note-kind]{background-size:20px 20px;padding-left:27px!important}}
+.title-input[data-note-kind="note"]{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%234b6988%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M5%203h10l4%204v14H5zM14%203v5h5M8%2012h8M8%2016h8%22/%3E%3C/svg%3E")}
+.title-input[data-note-kind="calendar"]{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23247d9c%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h16a1%201%200%200%201%201%201v13H3V7a1%201%200%200%201%201-1zM7%203v6M17%203v6M3%2011h18M7%2015h3M14%2015h3M7%2018h3%22/%3E%3C/svg%3E")}
+.title-input[data-note-kind="todo"]{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23488061%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M7%204h10v3H7zM7%205H4v16h16V5h-3M8%2012l2%202%205-5M8%2018h8%22/%3E%3C/svg%3E")}
+.title-input[data-note-kind="shopping"]{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%239a7042%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M3%204h5v5H3zM11%206h10M3%2012h5v5H3zM11%2014h10M3%2020l2%202%204-5M11%2021h10%22/%3E%3C/svg%3E")}

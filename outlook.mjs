@@ -1,6 +1,6 @@
-import {axisLayout} from './planner-layout.mjs?v=rc30'
-import {weeklyLayout} from './calendar.mjs?v=rc30'
-import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc30'
+import {axisLayout} from './planner-layout.mjs?v=rc31'
+import {weeklyLayout} from './calendar.mjs?v=rc31'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc31'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -61,11 +61,16 @@ export async function read(view,token,titles,signal){
 const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0')
 export function inspectEvent(v,e){
  const box=document.createElement('dialog')
- box.style.cssText='width:min(440px,90vw);max-height:80dvh;overflow:auto;border:1px solid #bccfdb;border-radius:14px;padding:20px;color:#213a55;white-space:pre-wrap;overflow-wrap:anywhere'
- const add=(tag,s)=>{const a=document.createElement(tag);a.textContent=s;box.append(a);return a}
+ box.setAttribute('aria-label','予定の詳細')
+ box.style.cssText='width:min(480px,92vw);max-height:80dvh;overflow:auto;border:1px solid #bccfdb;border-radius:14px;padding:0;color:#213a55;white-space:pre-wrap;overflow-wrap:anywhere'
+ const head=document.createElement('header');head.style.cssText='position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #dbe4eb;padding:14px 18px'
+ const content=document.createElement('div');content.style.cssText='padding:0 18px 18px;line-height:1.6'
+ const add=(tag,s,host=content)=>{const a=document.createElement(tag);a.textContent=s;host.append(a);return a}
  const fmt=ms=>new Date(ms+jst).toISOString().slice(0,16).replace('T',' ')
  const info=e.detail
- add('strong',e.start!=null?fmt(e.start)+' ～ '+fmt(e.end)+(e.all?'（終日・終了日を含まず）':''):iso(v.first+jst+e.j*day)+' '+(e.all?'終日':clock(e.a)+'–'+clock(e.b)))
+ add('strong',e.start!=null?fmt(e.start)+' ～ '+fmt(e.end)+(e.all?'（終日・終了日を含まず）':''):iso(v.first+jst+e.j*day)+' '+(e.all?'終日':clock(e.a)+'–'+clock(e.b)),head)
+ const close=add('button','閉じる',head);close.type='button';close.className='secondary-small';close.style.cssText='flex:none;white-space:nowrap';close.autofocus=true;close.onclick=()=>box.close()
+ const top=()=>{close.focus({preventScroll:true});box.scrollTop=0}
  function show(){
   add('h3',info?.subject||e.title)
   if(info?.place)add('p','場所　'+info.place)
@@ -74,11 +79,11 @@ export function inspectEvent(v,e){
  }
  if(info&&e.title==='予定あり'){
   const b=add('button',info.private?'非公開の内容を今回だけ表示':'この予定の詳細を表示')
-  b.style.display='block';b.style.margin='16px 0';b.onclick=()=>{b.remove();show();box.append(close)}
+  b.style.display='block';b.style.margin='16px 0';b.onclick=()=>{b.remove();show();top()}
  }else show()
- const close=add('button','閉じる');close.onclick=()=>box.close()
- box.onclose=()=>box.remove();document.body.append(box);box.showModal()
+ box.append(head,content);box.onclose=()=>box.remove();document.body.append(box);box.showModal();top()
 }
+
 let sizeFactor
 export function eventScale(){
  if(!sizeFactor){
@@ -252,7 +257,7 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc30')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc31')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
@@ -329,7 +334,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc30')
+   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc31')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)

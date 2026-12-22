@@ -24,6 +24,21 @@ window.TTStart=(()=>{
   if((n.pages||[]).some(p=>calendarPaper.test(p.background?.asset?.name||'')))return 'calendar';
   return ['todo','shopping'].includes(n.listView)?n.listView:'note';
  }
+ const iconPaths={
+  all:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
+  note:'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8',
+  calendar:'M4 6h16a1 1 0 0 1 1 1v13H3V7a1 1 0 0 1 1-1zM7 3v6M17 3v6M3 11h18M7 15h3M14 15h3M7 18h3',
+  todo:'M7 4h10v3H7zM7 5H4v16h16V5h-3M8 12l2 2 5-5M8 18h8',
+  shopping:'M3 4h5v5H3zM11 6h10M3 12h5v5H3zM11 14h10M3 20l2 2 4-5M11 21h10'
+ };
+ function noteIcon(kind){
+  const span=document.createElement('span');span.className='note-type-icon note-type-'+kind;span.setAttribute('aria-hidden','true');
+  span.innerHTML='<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="'+(iconPaths[kind]||iconPaths.note)+'"/></svg>';return span
+ }
+ function iconContent(node,kind,label){
+  const text=document.createElement('span');text.className='note-type-label';text.textContent=label;
+  node.replaceChildren(noteIcon(kind),text);return node
+ }
  function kindLabel(n){return noteKinds.find(([id])=>id===noteKind(n))[2]}
  function filterNotes(notes,query='',options={}){
   const q=query.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),days=Number(options.days)||0,cutoff=days?Date.now()-days*86400000:0;
@@ -40,7 +55,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc30';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc31';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -50,7 +65,7 @@ window.TTStart=(()=>{
    const menu=el('details','start-new-menu '+className),summary=el('summary','start-new-trigger'),choices=el('div','start-new-options');
    summary.append(el('span','',label),el('span','start-new-arrow','▾'));
    for(const [kind,caption] of createChoices){
-    const b=el('button','',caption);b.type='button';b.onclick=()=>{menu.open=false;run(b,()=>h.create(kind))};choices.append(b);
+    const b=el('button','',caption);b.type='button';iconContent(b,kind,caption);b.onclick=()=>{menu.open=false;run(b,()=>h.create(kind))};choices.append(b);
    }
    menu.append(summary,choices);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.open=false;summary.focus()}});
    return menu;
@@ -58,7 +73,7 @@ window.TTStart=(()=>{
   const globalCreate=createMenu('＋新規Note','start-global-new');actions.append(globalCreate);
   sidebar.append(brand,actions,tabs);
   const library=el('section','start-library'),header=el('header','start-header'),heading=el('h1','','全てのNote');
-  heading.id='start-heading';heading.tabIndex=-1;
+  heading.id='start-heading';heading.tabIndex=-1;iconContent(heading,'all','全てのNote');
   const headingRow=el('div','start-heading-row'),headingCreate=createMenu('＋新規','start-heading-new'),typeCreate=el('button','start-type-new','＋新規');
   typeCreate.type='button';typeCreate.hidden=true;
   typeCreate.onclick=()=>run(typeCreate,()=>h.create(currentTab));
@@ -110,7 +125,7 @@ window.TTStart=(()=>{
   library.id='start-list-panel';library.setAttribute('role','tabpanel');
   tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Noteの種類');tabs.setAttribute('aria-orientation','vertical');
   const tabButtons=noteKinds.map(([id,label],i)=>{
-   const b=button(label,()=>chooseTab(id));b.id='start-tab-'+id;b.dataset.kind=id;b.setAttribute('role','tab');b.setAttribute('aria-controls',library.id);
+   const b=button(label,()=>chooseTab(id));b.id='start-tab-'+id;b.dataset.kind=id;iconContent(b,id,label);b.setAttribute('role','tab');b.setAttribute('aria-controls',library.id);
    b.setAttribute('aria-selected',String(id==='all'));b.tabIndex=id==='all'?0:-1;
    b.onkeydown=e=>{if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();const j=e.key==='Home'?0:e.key==='End'?noteKinds.length-1:(i+(e.key==='ArrowUp'?-1:1)+noteKinds.length)%noteKinds.length;tabButtons[j].click();tabButtons[j].focus()}};
    tabs.append(b);return b;
@@ -119,7 +134,7 @@ window.TTStart=(()=>{
   function chooseTab(id){
    if(currentTab===id)return;
    currentTab=id;calendarMode=id==='calendar';library.classList.toggle('calendar-mode',calendarMode);
-   heading.textContent=noteKinds.find(([name])=>name===id)[1];
+   iconContent(heading,id,noteKinds.find(([name])=>name===id)[1]);
    library.setAttribute('aria-labelledby','start-tab-'+id);
    for(const b of tabButtons){b.setAttribute('aria-selected',String(b.dataset.kind===id));b.tabIndex=b.dataset.kind===id?0:-1}
    headingCreate.hidden=id!=='all';typeCreate.hidden=id==='all';typeCreate.setAttribute('aria-label','新規'+noteKinds.find(([name])=>name===id)[2]);
@@ -149,7 +164,7 @@ window.TTStart=(()=>{
     const b=button('',()=>run(b,()=>h.calendarPage(n.id,p.id)))
     b.className='start-card calendar-entry'
     const sample=(p.texts||[]).map(x=>x.text).filter(Boolean).join('　').slice(0,100)
-    b.append(el('small','',day+'　'+(['W8','W9'].includes(type)?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),el('strong','',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
+    b.append(el('small','',day+'　'+(['W8','W9'].includes(type)?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),iconContent(el('strong','start-card-title'),'calendar',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
     cards.append(b)
    }
    calendarPanel.append(cards)
@@ -203,7 +218,7 @@ window.TTStart=(()=>{
    const meta=el('span','start-card-meta',kindLabel(note)+'　·　'+h.date(note.updatedAt));
    const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
-   button.append(badges,preview,el('strong','start-card-title',name),footer);
+   button.append(badges,preview,iconContent(el('strong','start-card-title'),noteKind(note),name),footer);
    button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?'✓ 選択済':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
    if(visual){
     const item={page,preview,version:generation};
@@ -264,5 +279,5 @@ window.TTStart=(()=>{
   badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
- return {duplicate,init,filterNotes,folderBadge,noteKind,orderNotes};
+ return {duplicate,init,filterNotes,folderBadge,noteKind,orderNotes,noteIcon};
 })();
