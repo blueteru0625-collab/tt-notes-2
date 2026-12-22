@@ -55,7 +55,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc31';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc32';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -154,7 +154,7 @@ window.TTStart=(()=>{
    if(key==='cal'+sig)return
    key='cal'+sig;stopPreviews();grid.replaceChildren();calendarPanel.replaceChildren()
    const views=el('div','cal-views')
-   for(const [id,label] of [['W8','基本の手帳（週・見開き）'],['M1','月表示'],['W1','週間時間割'],['T1','3日表示'],['D1','1日表示']]){
+   for(const [id,label] of [['W8','週間'],['M1','月間'],['T1','3日'],['D1','1日']]){
     const b=button(label,()=>run(b,()=>h.planner(id)));views.append(b)
    }
    calendarPanel.append(views,el('h3','','カレンダーメモ　'+entries.length+'件'))

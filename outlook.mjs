@@ -1,6 +1,6 @@
-import {axisLayout} from './planner-layout.mjs?v=rc31'
-import {weeklyLayout} from './calendar.mjs?v=rc31'
-import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas} from './calendar-sync.mjs?v=rc31'
+import {axisLayout} from './planner-layout.mjs?v=rc32'
+import {weeklyLayout} from './calendar.mjs?v=rc32'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas,explicitCoverage} from './calendar-sync.mjs?v=rc32'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -35,7 +35,7 @@ export function period(bg){
  const t=['W7','W9'].includes(m[1])?'W8':m[1],d=new Date(m[2]+'T00:00:00Z')
  if(!Number.isFinite(+d)||iso(d)!==m[2])return null
  const days=t[0]==='M'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate():t[0]==='W'?7:t[0]==='T'?3:1
- const variant=m[3]||'',work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),axis=variant.match(/(?:^|-)axis-([hv])(?:-|$)/)?.[1]||null,noMemo=variant.split('-').includes('nomemo')||!axis&&t==='D1'&&spread;return {t,legacy:m[1]==='W8',modern:m[1]==='W7',days:work?5:days,work,spread,noMemo,axis,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first:+d-jst,offset:(d.getUTCDay()+6)%7}
+ const variant=m[3]||'',fullMonth=variant.split('-').includes('fullmonth'),two=variant.split('-').includes('two'),memoPercent=Number(variant.match(/(?:^|-)memo(\d+)(?:-|$)/)?.[1]||40),work=variant.split('-').includes('work'),spread=variant.split('-').includes('spread'),axis=variant.match(/(?:^|-)axis-([hv])(?:-|$)/)?.[1]||null,noMemo=variant.split('-').includes('nomemo')||!axis&&t==='D1'&&spread;const offset=(d.getUTCDay()+6)%7,first=+d-jst-(fullMonth?offset*day:0),displayDays=fullMonth?Math.ceil((offset+days)/7)*7:two?14:work?5:days;return {t,fullMonth,two,memoPercent,monthFirst:+d-jst,legacy:m[1]==='W8',modern:m[1]==='W7',days:displayDays,work,spread,noMemo,axis,variant,selected:variant.match(/spread-(\d{4}-\d\d-\d\d)$/)?.[1],first,offset:fullMonth?0:offset}
 }
 export async function read(view,token,titles,signal){
  const base='https://graph.microsoft.com/v1.0/me/calendar/calendarView'
@@ -151,7 +151,7 @@ export function paint(ctx,v,items,hits=[]){
    if(group.length)flush()
   }
   if(axis){
-   const b=axis.boxes[j];if(!b)continue;
+   const b=axis.boxes.find(b=>b.j===j);if(!b)continue;
    const listBox=(r,rows=list)=>{
     const n=Math.max(1,Math.floor(r.h/18));stack(r.x,r.y,r.w,n,rows,Math.max(8,r.h/n))
    };
@@ -257,7 +257,7 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc31')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc32')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
@@ -326,6 +326,34 @@ export function setup(getPage,getGeometry,button){
   }
   await syncCalendar(true,true);return true
  }
+ async function selectDeltaCoverage(data,existing=null){
+  const {differentialSuggestion}=await import('./ics.mjs?v=rc32');
+  const suggested=differentialSuggestion(data),initial=suggested.coverage||existing;
+  return new Promise(resolve=>{
+   const box=document.createElement('dialog');box.setAttribute('aria-label','差分更新の対象期間');box.style.cssText='width:min(430px,92vw);max-height:85dvh;overflow:auto;border:1px solid #bdcfda;border-radius:12px;padding:20px;color:#213a55';
+   box.innerHTML='<h3 style="margin:0 0 12px">差分更新の対象期間</h3><p style="font-size:14px;line-height:1.6;margin:0 0 12px" data-help></p><label style="display:block;margin:8px 0">開始日 <input type="date" data-from required></label><label style="display:block;margin:8px 0">終了日 <input type="date" data-to required></label><p style="font-size:13px;line-height:1.6">この期間だけ予定を差し替えます。空白日も置換対象です。範囲外の予定は保持します。ICSを出力した実際の期間と一致するか確認してください。</p><p data-error role="alert" style="color:#a84230;font-size:13px"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-cancel>取消</button><button data-apply style="background:#213a55;color:white;border:0;border-radius:6px;padding:8px 12px">この期間を適用</button></div>';
+   const q=s=>box.querySelector(s),start=q('[data-from]'),end=q('[data-to]');
+   q('[data-help]').textContent=(existing?'現在の差分を再設定します。':'ICSの個別予定から開始・終了日を提案します。')+(suggested.series?' 繰り返し予定 '+suggested.series+' 件の元の開始日・終了日は推定から除外しました。':'')+(!suggested.coverage?' 個別の日付を推定できないため、出力した期間を指定してください。':'');
+   if(initial){start.value=iso(initial.from+jst);end.value=iso(initial.to+jst-day)}
+   let result=null;box.onclose=()=>{box.remove();resolve(result)};q('[data-cancel]').onclick=()=>box.close();
+   q('[data-apply]').onclick=()=>{try{result=explicitCoverage(start.value,end.value);box.close()}catch(e){q('[data-error]').textContent=e.message}};
+   document.body.append(box);box.showModal();
+  })
+ }
+ async function correctDelta(report=()=>{}){
+  if(!activeCalendarDelta(record,deltaRecord))return false;
+  const base=record,previous=deltaRecord;
+  try{
+   const coverage=await selectDeltaCoverage(previous.data,previous.coverage);
+   if(!coverage)return false;
+   if(record!==base||deltaRecord!==previous)throw Error('同期により予定が変わりました。再度操作してください');
+   const history=(previous.history||[]).flatMap(x=>retainedDeltas({...x,history:[]},coverage));
+   const next=makeRecord(previous.data,false,'delta',{coverage,baseMutationId:base.mutationId,history,fileName:previous.fileName,includeCancelled:previous.includeCancelled});
+   if(globalThis.indexedDB){await calendarDB(previous,'ics-delta-before-range-fix');if(!await saveRecord(next,previous,'delta'))throw Error('別の更新がありました。再度操作してください');try{await calendarDB(deltaHandle?{ref:deltaHandle,mutationId:next.mutationId}:null,'ics-delta-source')}catch{}}
+   else deltaRecord=next;
+   await showRecord(record,false,false);report('差分の適用期間を変更しました');void syncCalendar(true);return true;
+  }catch(e){report(e.message);return false}
+ }
  async function loadFile(file,h=null,report=()=>{},kind='base',options={}){
   if(!file||busy||session&&!session.local){report('直接接続を切断してから選択してください');return}
   await restore();
@@ -334,7 +362,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot,calendarCoverage}=await import('./ics.mjs?v=rc31')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc32')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
@@ -346,14 +374,14 @@ export function setup(getPage,getGeometry,button){
    if(slot==='delta'&&local.skipped)throw Error('未対応または形式不明の予定が '+local.skipped+' 件あります。予定の欠落を防ぐため差分を適用しません');
    const meta={fileName:String(file.name||'').slice(0,255),includeCancelled:!!options.includeCancelled};
    if(slot==='delta'){
-    const coverage=calendarCoverage(local.data);
-    const from=iso(coverage.from+jst),to=iso(coverage.to+jst-day);
-    if(!confirm('差分更新：'+from+' ～ '+to+' の予定を置き換えます。期間内の予定がない日も置換します。'+(coverage.unbounded?' 終了日未設定の繰り返し予定はこの期間内のみ適用します。':'')+' よろしいですか？')){report('差分更新を取り消しました');return}
-    meta.coverage={from:coverage.from,to:coverage.to};meta.baseMutationId=record.mutationId;
+    const coverage=await selectDeltaCoverage(local.data);
+    if(!coverage){report('差分更新を取り消しました');return}
+    if(id!==version||record?.mutationId!==baseAtStart.mutationId)throw Error('ベースが更新されました。差分を再選択してください');
+    meta.coverage=coverage;meta.baseMutationId=record.mutationId;
     meta.history=activeCalendarDelta(record,deltaRecord)?retainedDeltas(deltaRecord,coverage):[];
    }else if(!confirm('ベース更新：'+file.name+' の予定で全予定を差し替え、差分更新履歴をリセットします。'+(!local.total?' 予定は0件です。':'')+' よろしいですか？')){report('ベース更新を取り消しました');return}
    const next=makeRecord(local.data,false,slot,meta)
-   if(globalThis.indexedDB)await saveRecord(next,undefined,slot);else if(slot==='delta')deltaRecord=next;else record=next;
+   if(globalThis.indexedDB){if(slot==='delta'&&deltaRecord)await calendarDB(deltaRecord,'ics-delta-before-update');await saveRecord(next,undefined,slot);}else if(slot==='delta')deltaRecord=next;else record=next;
    if(id!==version)return
    if(slot==='delta')deltaHandle=h;else{handle=h;deltaHandle=null}
    // Previous-file references belong only to the local device, never the synchronized payload.
@@ -474,5 +502,5 @@ export function setup(getPage,getGeometry,button){
   const v=period(getPage()?.background)
   const h=enabled&&v&&hits.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)
   return h?()=>inspectEvent(v,h.event):null
- },open,render,loadFile,forget,get handle(){return handle},get deltaHandle(){return deltaHandle},get baseRecord(){return record?.data&&!record.deleted?{fileName:record.fileName,stamp:record.stamp,includeCancelled:record.includeCancelled}:null},get deltaRecord(){return activeCalendarDelta(record,deltaRecord)?{fileName:deltaRecord.fileName,stamp:deltaRecord.stamp,coverage:deltaRecord.coverage,includeCancelled:deltaRecord.includeCancelled,historyCount:(deltaRecord.history||[]).length}:null},get info(){return session?.local?('ベース '+(record?.data?.total||0)+'件'+(activeCalendarDelta(record,deltaRecord)?' ／ 差分 '+deltaRecord.data.total+'件':'')+(session.local.skipped?' ／ 未対応 '+session.local.skipped+'件':'')):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
+ },open,render,loadFile,correctDelta,forget,get handle(){return handle},get deltaHandle(){return deltaHandle},get baseRecord(){return record?.data&&!record.deleted?{fileName:record.fileName,stamp:record.stamp,includeCancelled:record.includeCancelled}:null},get deltaRecord(){return activeCalendarDelta(record,deltaRecord)?{fileName:deltaRecord.fileName,stamp:deltaRecord.stamp,coverage:deltaRecord.coverage,includeCancelled:deltaRecord.includeCancelled,historyCount:(deltaRecord.history||[]).length}:null},get info(){return session?.local?('ベース '+(record?.data?.total||0)+'件'+(activeCalendarDelta(record,deltaRecord)?' ／ 差分 '+deltaRecord.data.total+'件':'')+(session.local.skipped?' ／ 未対応 '+session.local.skipped+'件':'')):''},get connected(){return !!session&&!session.local},get titles(){return titles.checked},set titles(b){titles.checked=b;if(session?.local&&enabled)render(true)},events:v=>session?.local?.view(v,titles.checked,true)||[],reveal(){if(session?.local){enabled=true;render(true)}}}
 }

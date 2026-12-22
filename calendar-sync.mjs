@@ -4,7 +4,7 @@ export const calendarKey='current';
 export function encodeCalendar(data){
  if(!(data?.events instanceof Map)||!(data.exceptions instanceof Set))throw Error('予定表データの形式が一致しません');
  return {schema:1,total:data.total,skipped:data.skipped,reasons:data.reasons||{},exceptions:[...data.exceptions],
-  events:[...data.events].map(([key,e])=>[key,e.skip?{seq:e.seq,skip:true,...(Number.isFinite(e.start)?{start:e.start,length:e.length}:{}),cancelled:!!e.cancelled}:{...e,additional:[...e.additional],exclude:[...e.exclude],repeat:e.repeat?{...e.repeat,count:Number.isFinite(e.repeat.count)?e.repeat.count:null,until:Number.isFinite(e.repeat.until)?e.repeat.until:null}:null}])};
+  events:[...data.events].map(([key,e])=>[key,e.skip?{seq:e.seq,skip:true,...(Number.isFinite(e.start)?{start:e.start,length:e.length}:{}),cancelled:!!e.cancelled,series:!!e.series}:{...e,additional:[...e.additional],exclude:[...e.exclude],repeat:e.repeat?{...e.repeat,count:Number.isFinite(e.repeat.count)?e.repeat.count:null,until:Number.isFinite(e.repeat.until)?e.repeat.until:null}:null}])};
 }
 export function decodeCalendar(value){
  if(value?.schema!==1||!Array.isArray(value.events)||value.events.length>60000||!Array.isArray(value.exceptions)||!Number.isInteger(value.total)||value.total<0||value.total>60000||!Number.isInteger(value.skipped)||value.skipped<0||(value.total?value.skipped>=value.total:value.skipped!==0||value.events.length!==0))throw Error('同期された予定表の形式を確認できません');
@@ -12,7 +12,7 @@ export function decodeCalendar(value){
  for(const item of value.events){
   if(!Array.isArray(item)||item.length!==2||typeof item[0]!=='string'||!item[1]||typeof item[1]!=='object')throw Error('同期された予定に不正な項目があります');
   const [key,e]=item;
-  if(e.skip){events.set(key,{seq:Number(e.seq)||0,skip:true,...(Number.isFinite(e.start)?{start:e.start,length:e.length}:{}),cancelled:!!e.cancelled});continue}
+  if(e.skip){events.set(key,{seq:Number(e.seq)||0,skip:true,...(Number.isFinite(e.start)?{start:e.start,length:e.length}:{}),cancelled:!!e.cancelled,series:!!e.series});continue}
   if(!Number.isFinite(e.start)||!Number.isFinite(e.length)||e.length<=0||!Array.isArray(e.additional)||!Array.isArray(e.exclude)||!e.additional.every(Number.isFinite)||!e.exclude.every(Number.isFinite))throw Error('同期された予定の日時を確認できません');
   const repeat=e.repeat?{...e.repeat,count:e.repeat.count===null?Infinity:e.repeat.count,until:e.repeat.until===null?Infinity:e.repeat.until}:null;
   if(repeat&&(!(repeat.count>0)||!(repeat.interval>=1)||typeof repeat.until!=='number'))throw Error('同期された繰り返し予定を確認できません');
@@ -82,4 +82,17 @@ export function combinedCalendar(base,delta,coverage,history=[]){
    }
    return result;
   }};
+}
+
+// Interpret inclusive calendar dates in Japan time, never browser-local time.
+export function explicitCoverage(start,end){
+ const parse=s=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error('開始日と終了日を指定してください');
+  const d=new Date(s+'T00:00:00Z');
+  if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==s||d.getUTCFullYear()<1001||d.getUTCFullYear()>9998)throw Error('日付を確認してください');
+  return +d-JST;
+ };
+ const coverage={from:parse(start),to:parse(end)+DAY};
+ if(!validCoverage(coverage))throw Error('終了日は開始日以降にしてください');
+ return coverage;
 }

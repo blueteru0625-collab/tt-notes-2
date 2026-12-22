@@ -125,7 +125,7 @@ export function snapshot(raw,{allowEmpty=false,includeCancelled=false}={}){
     if(rec)exceptions.add(key);
     let start;try{start=p.has('DTSTART')?time(...p.get('DTSTART')):rec?rid:undefined}catch{}
     let length=(p.get('DTSTART')||rec)?.[0]?.trim().length===8?D:1;try{if(Number.isFinite(start)&&p.has('DTEND'))length=Math.max(1,time(...p.get('DTEND'))-start);else if(p.has('DURATION'))length=Math.max(1,duration(p.get('DURATION')))}catch{}
-    events.set(key,{seq,skip:true,cancelled:true,...(Number.isFinite(start)?{start,length}:{})});continue
+    events.set(key,{seq,skip:true,cancelled:true,series:p.has('RRULE'),...(Number.isFinite(start)?{start,length}:{})});continue
    }
    if(cancelled&&!p.has('DTSTART')&&rec)p.set('DTSTART',rec);
    reason=p.has('DTSTART')?'開始日時':'開始日時なし'
@@ -263,4 +263,20 @@ export function calendarCoverage(data){
  }
  if(!Number.isFinite(from)||!Number.isFinite(to))throw Error(unbounded?'終了日がない繰り返し予定だけでは差分期間を判定できません。日付範囲があるICSを選択してください':'日付のある予定がないため差分期間を判定できません。ベース更新または日付のあるICSをご利用ください');
  return {from,to,unbounded};
+}
+
+// An exported recurring series can retain its original DTSTART, RRULE and
+// EXDATE from years outside the export window. They are not export boundaries.
+// Use dated individual instances as the suggestion; if none exist, require an
+// explicit date range. Never silently infer a destructive range from a rule.
+export function differentialSuggestion(data){
+ let from=Infinity,to=-Infinity,series=0,undated=0;
+ for(const e of data.events.values()){
+  if(e.repeat||e.series){series++;continue}
+  if(!Number.isFinite(e.start)){undated++;continue}
+  const start=e.start,length=Math.max(1,e.length||1);
+  from=Math.min(from,Math.floor((start+J)/D)*D-J);
+  to=Math.max(to,Math.floor((start+length-1+J)/D)*D-J+D);
+ }
+ return {coverage:Number.isFinite(from)&&Number.isFinite(to)?{from,to}:null,series,undated};
 }

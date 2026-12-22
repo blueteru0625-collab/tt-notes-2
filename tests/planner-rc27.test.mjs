@@ -11,7 +11,7 @@ assert.match(planner,/<div id="import-actions" hidden>/);
 assert.match(planner,/let importKind=null,pickerContext=null/);
 assert.match(planner,/const \{kind,includeCancelled\}=context/);
 assert.match(planner,/pickerContext=context;file.click\(\)/);
-assert.match(planner,/<select id="view-mode"[^>]*>.*週間手帳.*週間時間割.*旧週用紙/s);
+assert.match(planner,/<select id="view-mode"[^>]*>.*>週間<.*>月間<.*>3日<.*>1日<.*旧週用紙/s);
 assert.match(planner,/#tt-planner header\{flex-wrap:nowrap/);
 assert.match(planner,/@media\(max-width:739px\)/);
 const writing=readFileSync(new URL('../writing-tools.js',import.meta.url),'utf8');

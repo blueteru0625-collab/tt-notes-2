@@ -5,23 +5,34 @@ export const axisWidth=1600,axisHeight=1120;
 export function axisLayout(v){
  const {t,days,work,noMemo}=v,axis=v.axis==='h'?'h':'v',w=axisWidth,h=axisHeight;
  const boxes=[],left=24,right=1576,top=140,bottom=1080;
+ const fraction=noMemo?0:Math.min(.7,Math.max(.1,(v.memoPercent||40)/100));
+ if(v.two){
+  const child=axisLayout({...v,two:false,days:work?5:7,noMemo:true});
+  const result=[];
+  for(let k=0;k<2;k++){
+   const sx=axis==='v'?.49:1,sy=axis==='h'?.49:1,dx=axis==='v'?k*800:0,dy=axis==='h'?k*480:0;
+   const rect=r=>({...r,x:24+(r.x-24)*sx+dx,y:140+(r.y-140)*sy+dy,w:r.w*sx,h:r.h*sy});
+   for(const b of child.boxes)result.push({...rect(b),j:b.j+k*7,schedule:b.schedule&&rect(b.schedule),all:b.all&&rect(b.all),columns:b.columns?.map(rect),memo:null,week:k});
+  }
+  return {w,h,boxes:result,axis,hit(x,y){return result.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)?.j}};
+ }
  const memo=(x,y,w,h)=>({x:x+7,y:y+23,w:w-14,h:Math.max(12,h-25),lines:Math.max(1,Math.floor((h-25)/27))});
  const list=(j,x,y,w,h)=>{
-  const sh=noMemo?h:h*.60;
+  const sh=h*(1-fraction);
   boxes.push({j,x,y,w,h,kind:'list',schedule:{x:x+5,y:y+27,w:w-10,h:Math.max(10,sh-30)},memo:noMemo?null:memo(x,y+sh,w,h-sh)});
  };
  if(t[0]==='M'&&axis==='h'){
   const offset=v.offset||0,rows=Math.ceil((offset+days)/7),cw=(right-left)/7,rh=(bottom-top)/rows;
   for(let j=0;j<days;j++){const k=j+offset;list(j,left+(k%7)*cw,top+Math.floor(k/7)*rh,cw,rh)}
  }else if(t[0]==='M'){
-  const rh=(bottom-top)/days,split=noMemo?right:960;
+  const rh=(bottom-top)/days,split=noMemo?right:Math.round(right-(right-left)*fraction);
   for(let j=0;j<days;j++){
    const y=top+j*rh;
    boxes.push({j,x:left,y,w:right-left,h:rh,kind:'rowlist',schedule:{x:125,y:y+2,w:split-132,h:rh-4},memo:noMemo?null:{x:split+8,y:y+2,w:right-split-15,h:rh-4,lines:1}});
   }
  }else if(axis==='h'){
   const start=t==='W1'||t==='T1'||t==='D1'?360:480,stop=t==='W1'||t==='T1'||t==='D1'?1320:1260;
-  const shared=t[0]==='W'&&!work&&days===7,cols=shared?6:days,cw=(right-80)/cols,sh=noMemo?bottom:top+(bottom-top)*.60;
+  const shared=t[0]==='W'&&!work&&days===7,cols=shared?6:days,cw=(right-80)/cols,sh=bottom-(bottom-top)*fraction;
   for(let j=0;j<days;j++){
    if(shared&&j>=5){const y=top+(j-5)*(bottom-top)/2;list(j,80+5*cw,y,cw,(bottom-top)/2);continue}
    const x=80+j*cw;
@@ -30,7 +41,7 @@ export function axisLayout(v){
     memo:noMemo?null:memo(x,sh,cw,bottom-sh)});
   }
  }else{
-  const shared=t[0]==='W'&&!work&&days===7,rows=shared?6:days,rh=(bottom-top)/rows,split=noMemo?right:960;
+  const shared=t[0]==='W'&&!work&&days===7,rows=shared?6:days,rh=(bottom-top)/rows,split=noMemo?right:Math.round(right-(right-left)*fraction);
   const start=t==='W1'||t==='T1'||t==='D1'?360:480,stop=t==='W1'||t==='T1'||t==='D1'?1320:1260;
   for(let j=0;j<days;j++){
    if(shared&&j>=5){
@@ -50,19 +61,20 @@ export function drawAxis(c,v){
  const ctx=c.getContext('2d');ctx.scale(2,2);
  const navy='#203a54',muted='#57738d',line='#c7d5de';
  const R=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)},L=(x,y,x2,y2,color=line)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()},F=(x,y,s,size=17,color=navy,weight=400)=>{ctx.fillStyle=color;ctx.font=weight+' '+size+'px sans-serif';ctx.fillText(s,x,y)};
- const first=new Date(v.first+JST),last=new Date(v.first+JST+(v.days-1)*DAY),fmt=d=>d.toISOString().slice(0,10),title={M1:'月間',W8:'週間手帳',W1:'週間時間割',T1:'3日',D1:'1日'}[v.t]||'手帳';
+ const first=new Date(v.first+JST),last=new Date(v.first+JST+(v.days-1)*DAY),fmt=d=>d.toISOString().slice(0,10),title={M1:'月間',W8:'週間',W1:'週間',T1:'3日',D1:'1日'}[v.t]||'手帳';
  R(0,0,l.w,l.h,'#fffefa');
- F(28,42,'TT / NOTES 2',16,muted,600);F(28,86,fmt(first)+(v.days>1?'  —  '+fmt(last):''),30,navy,700);
- F(28,115,title+'   '+(l.axis==='h'?'日付を横に表示':'日付を縦に表示'),17,muted);
+ F(28,42,'TT / NOTES 2',16,muted,600);F(28,86,v.fullMonth?new Date(v.monthFirst+JST).toISOString().slice(0,7).replace('-','年 ')+'月':fmt(first)+(v.days>1?'  —  '+fmt(last):''),30,navy,700);
+ F(28,115,title+(v.two?'（2週）':'')+'   '+(l.axis==='h'?'日付を横に表示':'日付を縦に表示'),17,muted);
  for(const b of l.boxes){
   const a=new Date(v.first+JST+b.j*DAY),wd=(a.getUTCDay()+6)%7,label=(a.getUTCMonth()+1)+'/'+a.getUTCDate()+' '+ '月火水木金土日'[wd],col=wd===5?'#2875ac':wd===6?'#b54b51':navy;
-  if(wd>=5)R(b.x,b.y,b.w,b.h,wd===5?'#f1f7fc':'#fff3ef');
+  const outside=v.fullMonth&&a.getUTCMonth()!==new Date(v.monthFirst+JST).getUTCMonth();
+  if(outside)R(b.x,b.y,b.w,b.h,'#edf0f2');else if(wd>=5)R(b.x,b.y,b.w,b.h,wd===5?'#f1f7fc':'#fff3ef');
   L(b.x,b.y,b.x+b.w,b.y,'#91aab9');L(b.x,b.y,b.x,b.y+b.h,'#91aab9');L(b.x+b.w,b.y,b.x+b.w,b.y+b.h,'#91aab9');L(b.x,b.y+b.h,b.x+b.w,b.y+b.h,'#91aab9');
-  if(b.kind==='rowlist')F(b.x+6,b.y+20,label,17,col,700);else F(b.x+7,b.y+22,label,19,col,700);
+  if(b.kind==='rowlist')F(b.x+6,b.y+20,label,17,col,700);else F(b.x+7,b.y+Math.min(22,b.h*.4),label,Math.min(19,b.w/5,b.h*.27),outside?'#778996':col,700);
   if(b.kind==='timeline'){
    const z=b.schedule;
    R(b.all.x,b.all.y,b.all.w,b.all.h,'#edf4ef');F(b.all.x+4,b.all.y+14,'終日',13,muted);
-   for(let m=b.timeStart;m<=b.timeStop;m+=60){const y=z.y+(m-b.timeStart)*z.h/(b.timeStop-b.timeStart);L(b.x,y,b.x+b.w,y,m%120===0?'#b8cad5':line);if(b.j===0)F(30,y+4,String(Math.floor(m/60)).padStart(2,'0')+':00',15,muted)}
+   for(let m=b.timeStart;m<=b.timeStop;m+=60){const y=z.y+(m-b.timeStart)*z.h/(b.timeStop-b.timeStart);L(b.x,y,b.x+b.w,y,m%120===0?'#b8cad5':line);if(b.j===0||v.two&&b.j===7)F(30,y+4,String(Math.floor(m/60)).padStart(2,'0')+':00',15,muted)}
   }else if(b.kind==='bands'){
    for(const [k,z] of b.columns.entries()){
     L(z.x-2,b.y,z.x-2,b.y+b.h,'#a8bfcd');F(z.x+3,b.y+13,['午前','午後','夜'][k],13,muted,700);
@@ -130,11 +142,11 @@ export function withPlannerText(ctx,{x,y},draw){
 }
 
 // Adjacent periods use the existing calendar grouping and bounds without a finite page list.
-export function plannerShiftPeriod(t,first,direction){
+export function plannerShiftPeriod(t,first,direction,two=false){
  const d=new Date(first+'T00:00:00Z'),step=Math.sign(direction);
  if(!Number.isFinite(+d)||!step)return null;
  if(t[0]==='M'){d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step)}
- else if(['W','T','D'].includes(t[0]))d.setUTCDate(d.getUTCDate()+step*({W:7,T:3,D:1}[t[0]]));
+ else if(['W','T','D'].includes(t[0]))d.setUTCDate(d.getUTCDate()+step*({W:two?14:7,T:3,D:1}[t[0]]));
  else return null;
  return d.getUTCFullYear()>=1001&&d.getUTCFullYear()<=9998?d.toISOString().slice(0,10):null;
 }
@@ -143,4 +155,30 @@ export function plannerSnapStep(offset,stride,threshold=.20){
  if(!(stride>0))return 0;
  const distance=offset/stride-1;
  return Math.abs(distance)>=threshold?Math.sign(distance):0;
+}
+
+// Compact month navigator, with the actual visible days emphasized, including
+// the neighboring month cells when the display crosses a month boundary.
+export function miniCalendar(v){
+ const selected=new Date((v.monthFirst??v.first)+JST),y=selected.getUTCFullYear(),m=selected.getUTCMonth();
+ const first=Date.UTC(y,m,1),offset=(new Date(first).getUTCDay()+6)%7;
+ const cells=Array.from({length:42},(_,i)=>{
+  const stamp=first+(i-offset)*DAY,d=new Date(stamp),j=(stamp-JST-v.first)/DAY;
+  return {date:d.getUTCDate(),outside:d.getUTCMonth()!==m,active:j>=0&&j<v.days&&(!v.work||j%7<5),weekday:i%7};
+ });
+ return {year:y,month:m+1,cells};
+}
+export function drawMiniCalendar(ctx,v,w=1600){
+ const m=miniCalendar(v),cw=w<1000?17:21,rh=11,x=w-7*cw-28,y=3,navy='#203a54';
+ ctx.save();ctx.fillStyle='#fffefa';ctx.fillRect(x-6,y,7*cw+12,99);
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 14px sans-serif';ctx.fillStyle=navy;ctx.fillText(m.year+'年 '+m.month+'月',x+3.5*cw,y+8);
+ ctx.font='11px sans-serif';
+ for(let i=0;i<7;i++){ctx.fillStyle=i===5?'#2875ac':i===6?'#b54b51':'#61798a';ctx.fillText('月火水木金土日'[i],x+(i+.5)*cw,y+22)}
+ for(const [i,c] of m.cells.entries()){
+  const xx=x+c.weekday*cw,yy=y+29+Math.floor(i/7)*rh;
+  if(c.active){ctx.fillStyle='#d6e8f7';ctx.fillRect(xx+1,yy,cw-2,rh-1)}
+  ctx.fillStyle=c.outside?'#8294a1':c.weekday===5?'#2875ac':c.weekday===6?'#b54b51':navy;
+  ctx.font=(c.active?'700 ':'400 ')+'11px sans-serif';ctx.fillText(String(c.date),xx+cw/2,yy+rh/2);
+ }
+ ctx.restore();
 }

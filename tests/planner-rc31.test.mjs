@@ -46,7 +46,7 @@ assert.match(src('planner.mjs'),/class="page-track"/);
 assert.match(src('planner.mjs'),/data-neighbor="-1"/);
 assert.match(src('planner.mjs'),/data-neighbor="1"/);
 assert.match(src('planner.mjs'),/plannerSnapStep\(from,span\)/);
-assert.match(src('planner.mjs'),/plannerShiftPeriod\(t,iso\(pair\[0\]\),direction\)/);
+assert.match(src('planner.mjs'),/plannerShiftPeriod\(t,iso\(pair\[0\]\),direction,two\)/);
 assert.match(src('planner.mjs'),/previewScratch.width=previewScratch.height=1/);
 assert.match(src('planner.mjs'),/bridge.diary\?\./);
 assert.match(src('start.js'),/iconContent\(b,id,label\)/);
