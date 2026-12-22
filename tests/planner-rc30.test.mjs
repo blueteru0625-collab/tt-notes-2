@@ -18,7 +18,7 @@ assert.equal(ctx.fillText,proto.fillText);
 assert.throws(()=>withPlannerText(ctx,{x:.5,y:1},()=>{throw Error('draw')}));
 assert.equal(ctx.measureText,proto.measureText);
 globalThis.window=globalThis;await import('../start.js');
-const notes=[{id:'m',title:'memo',pages:[]},{id:'t',title:'todo',listView:'todo',pages:[]},{id:'s',title:'shop',listView:'shopping',pages:[]},{id:'c',title:'week',pages:[{background:{asset:{name:'W7-2026-12-21.png'}}}]}];
+const notes=[{id:'m',title:'memo',pages:[]},{id:'t',title:'todo',noteType:'todo',listView:'todo',pages:[]},{id:'s',title:'shop',noteType:'shopping',listView:'shopping',pages:[]},{id:'c',title:'week',pages:[{background:{asset:{name:'W7-2026-12-21.png'}}}]}];
 assert.deepEqual(notes.map(TTStart.noteKind),['note','todo','shopping','calendar']);
 assert.equal(TTStart.filterNotes(notes,'',{kind:'all'}).length,4);
 for(const [i,kind] of ['note','todo','shopping','calendar'].entries())assert.deepEqual(TTStart.filterNotes(notes,'',{kind}),[notes[i]]);

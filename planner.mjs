@@ -1,13 +1,14 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc32.1'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc32.1'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc32.1'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc32.1'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc32.1'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc33'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc33'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc33'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc33'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc33'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
  if(initial){t=initial.t;raw=iso(new Date((initial.fullMonth?initial.monthFirst:initial.first)+32400000))}
  else{t=['M1','T1','D1'].includes(action)?action:'W8';raw=today()}
+ let originView=null;
  let noMemo=false,weekdays=false,axis='v',memoPercent=40,two=false,displayMode='auto',legacyOther=!!initial&&initial.t!=='W8'&&!initial.axis,previousMonth=!!initial&&initial.t==='M1'&&!initial.fullMonth,oldWeek=initial?.t==='W8'&&!initial.modern,oldOriginal=oldWeek&&initial?.legacy;
  function loadViewSettings(kind){
   const def=kind==='M1'?{noMemo:true,axis:'h',memoPercent:40,two:false}:{noMemo:false,axis:'v',memoPercent:40,two:false};
@@ -32,7 +33,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner .date-nav input{width:124px;box-sizing:border-box}
  #tt-planner .date-nav #prev,#tt-planner .date-nav #next{width:30px;padding-inline:0;font-size:19px}
  #tt-planner #view-mode{width:82px;font-weight:600;background:#edf3f8;border-color:#b6cbd8}
- #tt-planner #twoWeek[hidden],#tt-planner #memo-size-label[hidden]{display:none!important}
+ #tt-planner #return-period{white-space:nowrap;background:#e3eef6;border-color:#b5ccdf;color:#24465f;padding-inline:7px}
+ #tt-planner #return-period[hidden],#tt-planner #twoWeek[hidden],#tt-planner #memo-size-label[hidden]{display:none!important}
  #tt-planner #memoMode{min-width:66px;padding-inline:6px}#tt-planner #twoWeek{min-width:65px;padding-inline:6px}#tt-planner #axisMode{width:83px}#tt-planner #weekMode{width:87px}
  #tt-planner .header-actions{margin-left:auto}
  #tt-planner .view-controls{padding-inline-start:7px;border-left:1px solid #dbe4eb}
@@ -203,7 +205,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  @media print{#tt-planner{display:none!important}}</style>
  <header><strong id="planner-title">手帳</strong><div class="pack date-nav"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31" aria-label="表示日"></div>
  <select id="view-mode" aria-label="手帳の種類" title="週間・月間・3日・1日を切り替え"><option value="W8">週間</option><option value="M1">月間</option><option value="T1">3日</option><option value="D1">1日</option><option id="legacy-week" value="legacy" hidden disabled>旧週用紙</option></select>
- <div class="pack view-controls"><button id="memoMode" aria-label="メモ表示" aria-pressed="true">メモ ON</button><button id="twoWeek" aria-label="2週表示" aria-pressed="false" hidden>2週 OFF</button><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示</option><option value="h">横表示</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">平日</option></select></div>
+ <button id="return-period" hidden title="日別表示に移る前の手帳へ戻る"></button><div class="pack view-controls"><button id="memoMode" aria-label="メモ表示" aria-pressed="true">メモ ON</button><button id="twoWeek" aria-label="2週表示" aria-pressed="false" hidden>2週 OFF</button><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示</option><option value="h">横表示</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">平日</option></select></div>
  <div class="pack header-actions"><button id="list">予定一覧</button><button id="ics" aria-expanded="false" aria-controls="options">ICS ▾</button><button id="write" title="通常のメモ編集画面で用紙を開く（詳細な編集・ページ追加など）">詳細編集</button><button id="close" title="手帳を閉じて一覧・メモに戻る">戻る</button></div>
  <div id="options" hidden>
  <div class="ics-source"><strong>ベース</strong><span id="base-info">未読込</span></div>
@@ -476,6 +478,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  const viewMenus=[viewMode,weekMode,axisMode].map(select=>globalThis.TTWritingTools.dropdownSelect(select,{canUse:()=>valid()&&!editor.active()&&!busy}));
  d.addEventListener('pointerdown',e=>{for(const menu of viewMenus)if(!menu.root.contains(e.target))menu.close()});
  function reflectSettings(){
+  const back=q('#return-period');back.hidden=!originView||t!=='D1';
+  if(originView){const label=originView.t[0]==='M'?'月間':originView.t[0]==='W'?'週間':'3日';back.textContent='↩ '+label;back.setAttribute('aria-label',label+'表示へ戻る')}
   memoMode.textContent=noMemo?'メモ OFF':'メモ ON';memoMode.classList.toggle('active',!noMemo);memoMode.setAttribute('aria-pressed',String(!noMemo));
   twoWeek.hidden=t!=='W8'||!noMemo;twoWeek.textContent=two?'2週 ON':'2週 OFF';twoWeek.classList.toggle('active',two);twoWeek.setAttribute('aria-pressed',String(two));
   q('#memo-size-label').hidden=noMemo;memoSize.value=String(memoPercent);memoSize.title=axis==='v'?'メモの幅の割合':'メモの高さの割合';q('#memo-size-label').firstChild.textContent=axis==='v'?'メモ幅 ':'メモ高 ';
@@ -632,16 +636,24 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   else return
   if(!Number.isInteger(j)||j<0)return;
   const v=period({asset:{name}}),day=iso(new Date(v.first+32400000+j*86400000));
-  if(activeLayout||t!=='M1'||noMemo||day===raw){t='D1';legacyOther=false;previousMonth=false;oldWeek=false;loadViewSettings(t)}
+  if(t==='D1')return;
+  {
+   originView={t,raw,noMemo,weekdays,axis,memoPercent,two,legacyOther,previousMonth,oldWeek,oldOriginal};
+   t='D1';legacyOther=false;previousMonth=false;oldWeek=false;loadViewSettings(t)
+  }
   go(day)
  }
  titles.onchange=()=>{api.titles=titles.checked;show()}
  viewMode.onchange=()=>{
   if(!valid()||editor.active()||busy){viewMode.value=t==='W8'&&oldWeek?'legacy':t;return}
-  const next=viewMode.value;oldWeek=next==='legacy';
+  originView=null;const next=viewMode.value;oldWeek=next==='legacy';
   t=oldWeek?'W8':next;legacyOther=false;previousMonth=false;loadViewSettings(t);
   if(oldWeek){axis='v';weekdays=false;noMemo=false;two=false;memoPercent=40}
   show()
+ }
+ q('#return-period').onclick=()=>{
+  if(!originView||!valid()||editor.active()||busy)return;
+  ({t,raw,noMemo,weekdays,axis,memoPercent,two,legacyOther,previousMonth,oldWeek,oldOriginal}=originView);originView=null;show()
  }
  function go(s){if(s>='1001-01-01'&&s<='9998-12-31')raw=s;show()}
  date.onchange=()=>{if(valid()&&!editor.active()&&!busy)go(date.value);else date.value=raw}
