@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc34'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc34'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc34'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc34'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc34'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc35'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc35'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc35'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc35'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc35'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -197,10 +197,50 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  #tt-planner textarea{box-sizing:border-box;resize:none;background:transparent;color:#213a55;border:0;padding:0;font-family:sans-serif}
  #tt-planner textarea:focus{outline:1px solid #6796b2;background:#fffbed99}
  #tt-planner textarea:invalid{outline:2px solid #bc4432}
+ #tt-planner .phone-controls,#tt-planner #display-panel{display:contents}
+ #tt-planner #display-toggle,#tt-planner .display-caption{display:none}
+ @media(max-width:739px){
+  #tt-planner header{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px 3px;padding:4px}
+  #tt-planner .header-actions{display:contents}
+  #tt-planner .date-nav{min-width:0}
+  #tt-planner header .date-nav input{flex:1;min-width:0;width:0;max-width:150px;font-size:12px;padding-inline:1px}
+  #tt-planner header .date-nav :is(#prev,#next){width:27px;padding:0}
+  #tt-planner header button,#tt-planner header .tt-select-trigger{font-size:clamp(11px,3.1vw,13px);min-height:32px;padding:3px 5px;gap:3px}
+  #tt-planner header .tt-select-menu[data-select-id="view-mode"]{min-width:0}
+  #tt-planner header .tt-select-trigger{width:100%}
+  #tt-planner #list{grid-area:1/3}
+  #tt-planner #ics{grid-area:1/4}
+  #tt-planner .phone-controls{grid-area:2/1/3/3;display:flex;align-items:center;gap:3px}
+  #tt-planner .view-controls{flex:1;min-width:0}
+  #tt-planner .view-controls>:is(button,.tt-select-menu){flex:1 1 auto;min-width:0;width:auto}
+  #tt-planner header :is(#memoMode,#twoWeek,#return-period){min-width:0;width:auto;padding-inline:3px}
+  #tt-planner #write{grid-area:2/3}
+  #tt-planner #close{grid-area:2/4}
+  #tt-planner footer{flex-wrap:nowrap;gap:3px;font-size:12px;padding:4px 4px max(4px,env(safe-area-inset-bottom))}
+  #tt-planner footer #display-toggle{display:block}
+  #tt-planner footer #display-panel{display:none}
+  #tt-planner footer #display-toggle[aria-expanded=true]+#display-panel{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:9px;position:absolute;bottom:100%;left:4px;background:white;border:1px solid #c9d8e3;border-radius:10px;padding:12px;box-shadow:0 6px 24px #213a5530;font-size:14px}
+  #tt-planner .display-caption{display:block}
+  #tt-planner #display-panel label:not([hidden]){grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  #tt-planner #display-panel select{max-width:none;width:130px}
+  #tt-planner footer button{padding:3px 5px;min-height:33px}
+  #tt-planner footer .pack{min-width:0;gap:2px}
+  #tt-planner footer :is(#minus,#plus){width:31px;flex:none;padding:0}
+  #tt-planner footer #zoom{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  #tt-planner footer #fit{width:24px!important;flex:none}
+  #tt-planner #planner-version{font-size:10px;margin:0;white-space:nowrap}
+  #tt-planner #edit-tools .planner-history{margin-left:auto}
+  #tt-planner #edit-tools #edit-status:empty{display:none}
+ }
+ @media(max-width:359px){
+  #tt-planner header button,#tt-planner header .tt-select-trigger{padding-inline:2px;gap:1px}
+  #tt-planner header .date-nav :is(#prev,#next){width:22px}
+  #tt-planner header .pack{gap:1px}
+ }
  @media print{#tt-planner{display:none!important}}</style>
  <header><strong id="planner-title">手帳</strong><div class="pack date-nav"><button id="prev" aria-label="前へ">‹</button><button id="today">今日</button><button id="next" aria-label="次へ">›</button><input type="date" min="1001-01-01" max="9998-12-31" aria-label="表示日"></div>
  <select id="view-mode" aria-label="手帳の種類" title="週間・月間・3日・1日を切り替え"><option value="W8">週間</option><option value="M1">月間</option><option value="T1">3日</option><option value="D1">1日</option><option id="legacy-week" value="legacy" hidden disabled>旧週用紙</option></select>
- <button id="return-period" hidden title="日別表示に移る前の手帳へ戻る"></button><div class="pack view-controls"><button id="memoMode" aria-label="メモ表示" aria-pressed="true">メモ ON</button><button id="twoWeek" aria-label="2週表示" aria-pressed="false" hidden>2週 OFF</button><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示</option><option value="h">横表示</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">平日</option></select></div>
+ <div class="phone-controls"><button id="return-period" hidden title="日別表示に移る前の手帳へ戻る"></button><div class="pack view-controls"><button id="memoMode" aria-label="メモ表示" aria-pressed="true">メモ ON</button><button id="twoWeek" aria-label="2週表示" aria-pressed="false" hidden>2週 OFF</button><select id="axisMode" aria-label="日付の並び"><option value="v">縦表示</option><option value="h">横表示</option></select><select id="weekMode" aria-label="週間の表示日"><option value="7">月〜日</option><option value="5">平日</option></select></div></div>
  <div class="pack header-actions"><button id="list">予定一覧</button><button id="ics" aria-expanded="false" aria-controls="options">ICS ▾</button><button id="write" title="通常のメモ編集画面で用紙を開く（詳細な編集・ページ追加など）">詳細編集</button><button id="close" title="手帳を閉じて一覧・メモに戻る">戻る</button></div>
  <div id="options" hidden>
  <div class="ics-source"><strong>ベース</strong><span id="base-info">未読込</span></div>
@@ -220,8 +260,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  <div class="planner-tool-group"><details id="planner-shapes" class="planner-tool-menu"><summary></summary><div class="planner-tool-options"><button data-mode="rect">四角</button><button data-mode="ellipse">円・楕円</button><button data-mode="line">直線</button><button data-mode="arrow">矢印</button><button id="planner-insert-image">画像</button></div></details><input id="planner-image" type="file" accept="image/*" hidden></div>
  <span id="edit-status" role="status"></span><div class="history-actions planner-history"><button id="planner-undo"></button><button id="planner-redo"></button></div></div>
  <section><div class="scroll" tabindex="0" aria-label="手帳ページ"><div class="page-track"><div class="page-slot neighbor-slot" data-neighbor="-1" aria-hidden="true"><div class="neighbor-paper"><canvas></canvas><div class="neighbor-memos"></div></div><span class="page-boundary" hidden>表示範囲の先頭です</span></div><div class="page-slot current-slot"><div class="spread"><canvas></canvas><div id="ruled"></div></div></div><div class="page-slot neighbor-slot" data-neighbor="1" aria-hidden="true"><div class="neighbor-paper"><canvas></canvas><div class="neighbor-memos"></div></div><span class="page-boundary" hidden>表示範囲の末尾です</span></div></div></div><aside></aside></section>
- <footer><span id="period"></span><label id="memo-size-label">メモ <select id="memo-size" aria-label="メモの割合"><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option></select></label><span id="planner-version" class="app-version" title="アプリのバージョン"></span><select id="page-flow" aria-label="ページの連続表示" title="縦スクロール・横スクロール・1ページ表示"><option value="vertical">連続・縦 ↓</option><option value="horizontal">連続・横 →</option><option value="single">1ページ</option></select><select id="display-mode" aria-label="表示サイズ"><option value="auto">画面いっぱい</option><option value="whole">用紙比率</option><option value="readable">読みやすく</option></select><button id="cloud-sync" title="予定表とメモを同期">同期</button><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
- <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
+ <footer><span id="period"></span><span id="planner-version" class="app-version" title="アプリのバージョン"></span><button id="display-toggle" aria-expanded="false" aria-controls="display-panel">表示 ▴</button><div id="display-panel"><label id="memo-size-label">メモ <select id="memo-size" aria-label="メモの割合"><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option></select></label><span class="display-caption">ページ</span><select id="page-flow" aria-label="ページの連続表示" title="縦スクロール・横スクロール・1ページ表示"><option value="vertical">連続・縦 ↓</option><option value="horizontal">連続・横 →</option><option value="single">1ページ</option></select><span class="display-caption">表示サイズ</span><select id="display-mode" aria-label="表示サイズ"><option value="auto">画面いっぱい</option><option value="whole">用紙比率</option><option value="readable">読みやすく</option></select><label>予定文字 <select id="size"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label>
+ </div><button id="cloud-sync" title="予定表とメモを同期">同期</button><div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('.spread canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
  let pair,name,busy=false,hits=[],spec,activeLayout=null,redrawPaper=null,drawKey=''
@@ -247,6 +287,12 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  const spread=q('.spread'),ruled=q('#ruled')
  q('#planner-version').textContent=globalThis.TTWritingTools.version();
  const editor=attachPlannerEditor(d,spread,c,ruled,bridge)
+ const toggle=q('#display-toggle'),panel=q('#display-panel');
+ const displayOpen=()=>toggle.getAttribute('aria-expanded')==='true';
+ const setDisplayOpen=show=>toggle.setAttribute('aria-expanded',String(show));
+ toggle.onclick=()=>setDisplayOpen(!displayOpen());
+ d.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!toggle.contains(e.target))setDisplayOpen(false)});
+ d.addEventListener('keydown',e=>{if(e.key==='Escape'&&displayOpen()){e.preventDefault();setDisplayOpen(false);toggle.focus()}});
  const cloudButton=q('#cloud-sync');
  function cloudStatus(){
   const message=api.cloudStatus||'予定同期を確認';cloudButton.title=message;

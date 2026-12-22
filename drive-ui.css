@@ -67,3 +67,8 @@
 @media(min-width:760px) and (max-width:1040px){
  .wide-toolbar #input-dock .input-mode-switch{--mode-size:11px}
 }
+
+@media(max-width:900px){
+ .start-sidebar .tt-sync-summary{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;box-sizing:border-box;border-top:1px solid #dce5ed;gap:7px;line-height:1.5;white-space:normal}
+ .start-sidebar .tt-sync-summary button{width:100%;min-width:0;white-space:normal;padding:6px 2px;line-height:1.4;height:auto}
+}

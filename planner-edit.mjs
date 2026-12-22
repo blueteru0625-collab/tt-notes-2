@@ -1,4 +1,4 @@
-import {plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc34';
+import {plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc35';
 // The planner overlays editable note content on the live calendar; coordinates stay in note space.
 const copy=v=>v==null?null:structuredClone(v);
 const penModes=['pen','pencil','marker'],eraseModes=['erase','range','lasso'],shapeModes=['rect','ellipse','line','arrow'];
@@ -61,7 +61,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  textControls.addEventListener('pointerdown',e=>{if(e.target.closest('button.text-format'))e.preventDefault()});
  function setMode(next){
   mode=next;spread.dataset.inputMode=next;if(penModes.includes(next))penKind=next;
-  if(mode!=='text'){activeDaily=null;freeText=null}penControls.hidden=mode==='text';textControls.hidden=mode!=='text';if(mode==='text')textBar();
+  if(mode!=='text'){activeDaily=null;freeText=null}penControls.hidden=mode==='browse'||mode==='text';textControls.hidden=mode!=='text';if(mode==='text')textBar();
   size.value=String(W.sizes[penKind]);repaintPalette();
   for(const b of tools.querySelectorAll('[data-mode]')){b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
   for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.inputKind===(mode==='browse'||mode==='text'?mode:'pen')));
