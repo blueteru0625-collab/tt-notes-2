@@ -68,6 +68,6 @@ globalThis.TTWritingTools=(()=>{
   bar.append(globalThis.TTColors.create({value:t.highlight||'',label:'背景',clear:true,marker:true,showArrow:false,onChange:v=>activate('highlight',v)}));
   return bar;
  }
- function version(){return document.querySelector('meta[name="suminote-build"]')?.content.match(/rc\d+$/i)?.[0].toUpperCase()||''}
+ function version(){return document.querySelector('meta[name="suminote-build"]')?.content.match(/rc\d+(?:\.\d+)?$/i)?.[0].toUpperCase()||''}
  return {dropdownSelect,readFormat,formatFields,applyTextStyle,textToolbar,version,widths,widthNames,labels,sizes,palette,activeColor,renderPalette,fillWidths,modeButton,historyButton,quickTool};
 })();

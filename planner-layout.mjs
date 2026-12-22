@@ -12,7 +12,15 @@ export function axisLayout(v){
   for(let k=0;k<2;k++){
    const sx=axis==='v'?.49:1,sy=axis==='h'?.49:1,dx=axis==='v'?k*800:0,dy=axis==='h'?k*480:0;
    const rect=r=>({...r,x:24+(r.x-24)*sx+dx,y:140+(r.y-140)*sy+dy,w:r.w*sx,h:r.h*sy});
-   for(const b of child.boxes)result.push({...rect(b),j:b.j+k*7,schedule:b.schedule&&rect(b.schedule),all:b.all&&rect(b.all),columns:b.columns?.map(rect),memo:null,week:k});
+   for(const b of child.boxes){
+    const r={...rect(b),j:b.j+k*7,schedule:b.schedule&&rect(b.schedule),all:b.all&&rect(b.all),columns:b.columns?.map(rect),memo:null,week:k};
+    if(axis==='h'){
+     // Keep unscaled date and all-day headers, shrinking only the time grid.
+     if(r.kind==='timeline'){r.all.y=r.y+25;r.all.h=34;r.schedule.y=r.y+62;r.schedule.h=r.h-62;}
+     else if(r.kind==='list'){r.schedule.y=r.y+28;r.schedule.h=r.h-31;}
+    }
+    result.push(r);
+   }
   }
   return {w,h,boxes:result,axis,hit(x,y){return result.find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)?.j}};
  }
@@ -70,7 +78,11 @@ export function drawAxis(c,v){
   const outside=v.fullMonth&&a.getUTCMonth()!==new Date(v.monthFirst+JST).getUTCMonth();
   if(outside)R(b.x,b.y,b.w,b.h,'#edf0f2');else if(wd>=5)R(b.x,b.y,b.w,b.h,wd===5?'#f1f7fc':'#fff3ef');
   L(b.x,b.y,b.x+b.w,b.y,'#91aab9');L(b.x,b.y,b.x,b.y+b.h,'#91aab9');L(b.x+b.w,b.y,b.x+b.w,b.y+b.h,'#91aab9');L(b.x,b.y+b.h,b.x+b.w,b.y+b.h,'#91aab9');
-  if(b.kind==='rowlist')F(b.x+6,b.y+20,label,17,col,700);else F(b.x+7,b.y+Math.min(22,b.h*.4),label,Math.min(19,b.w/5,b.h*.27),outside?'#778996':col,700);
+  if(b.kind==='rowlist')F(b.x+6,b.y+20,label,17,col,700);
+  else if(b.kind==='bands'){
+   const date=(a.getUTCMonth()+1)+'/'+a.getUTCDate(),small=v.two?12:19;
+   F(b.x+3,b.y+17,date,small,col,700);F(b.x+3,b.y+34,'月火水木金土日'[wd],v.two?12:16,col,700);
+  }else F(b.x+7,b.y+Math.min(20,b.h*.4),label,Math.min(19,b.w/5,b.h*.27),outside?'#778996':col,700);
   if(b.kind==='timeline'){
    const z=b.schedule;
    R(b.all.x,b.all.y,b.all.w,b.all.h,'#edf4ef');F(b.all.x+4,b.all.y+14,'終日',13,muted);
@@ -169,16 +181,16 @@ export function miniCalendar(v){
  return {year:y,month:m+1,cells};
 }
 export function drawMiniCalendar(ctx,v,w=1600){
- const m=miniCalendar(v),cw=w<1000?17:21,rh=11,x=w-7*cw-28,y=3,navy='#203a54';
+ const m=miniCalendar(v),cw=w<1000?18:25,rh=11.5,x=w-7*cw-28,y=3,navy='#203a54';
  ctx.save();ctx.fillStyle='#fffefa';ctx.fillRect(x-6,y,7*cw+12,99);
  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 14px sans-serif';ctx.fillStyle=navy;ctx.fillText(m.year+'年 '+m.month+'月',x+3.5*cw,y+8);
- ctx.font='11px sans-serif';
+ ctx.font='12px sans-serif';
  for(let i=0;i<7;i++){ctx.fillStyle=i===5?'#2875ac':i===6?'#b54b51':'#61798a';ctx.fillText('月火水木金土日'[i],x+(i+.5)*cw,y+22)}
  for(const [i,c] of m.cells.entries()){
   const xx=x+c.weekday*cw,yy=y+29+Math.floor(i/7)*rh;
   if(c.active){ctx.fillStyle='#d6e8f7';ctx.fillRect(xx+1,yy,cw-2,rh-1)}
   ctx.fillStyle=c.outside?'#8294a1':c.weekday===5?'#2875ac':c.weekday===6?'#b54b51':navy;
-  ctx.font=(c.active?'700 ':'400 ')+'11px sans-serif';ctx.fillText(String(c.date),xx+cw/2,yy+rh/2);
+  ctx.font=(c.active?'700 ':'400 ')+'12px sans-serif';ctx.fillText(String(c.date),xx+cw/2,yy+rh/2);
  }
  ctx.restore();
 }

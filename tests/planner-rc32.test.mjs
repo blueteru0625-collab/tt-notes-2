@@ -26,7 +26,7 @@ const hit=[];paint(ctx,month,[{j:0,a:540,b:600,title:'Nov 30'},{j:34,a:540,b:600
 for(const a of ['v','h'])for(const work of ['', 'work-']){
  const v=period({asset:{name:'W7-2026-12-21-'+work+'nomemo-axis-'+a+'-two.png'}});
  const b=axisLayout(v).boxes;assert.equal(v.days,14);assert.equal(b.length,work?10:14);const second=b.find(x=>x.j===7);
- if(a==='v')assert(second.x>b[0].x);else assert(second.y>b[0].y);
+ if(a==='v')assert(second.x>b[0].x);else {assert(second.y>b[0].y);assert(second.all.y>=second.y+25);assert(second.schedule.y>=second.all.y+second.all.h);}
  assert(b.every(r=>r.x>=0&&r.y>=0&&r.x+r.w<=1600&&r.y+r.h<=1120));
  const hits=[];paint(ctx,v,[{j:7,a:540,b:600,title:'next week'}],hits);assert(hits.length);
 }
