@@ -1,8 +1,13 @@
 /* The start screen previews only visible cards, one at a time. */
 window.TTStart=(()=>{
- function orderNotes(notes,deviceId,cloudId){
-  const priority=n=>n.id===deviceId?0:n.id===cloudId?1:2;
-  return notes.slice().sort((a,b)=>priority(a)-priority(b)||b.updatedAt-a.updatedAt||a.id.localeCompare(b.id));
+ const noteTitleCollator=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
+ const noteTime=n=>Number(n.updatedAt)||Number(n.createdAt)||0;
+ const sortOptions=[['updated-desc','更新日時：新しい順'],['updated-asc','更新日時：古い順'],['title-asc','タイトル：昇順'],['title-desc','タイトル：降順']];
+ function orderNotes(notes,mode='updated-desc'){
+  return notes.slice().sort((a,b)=>{
+   const result=mode==='updated-asc'?noteTime(a)-noteTime(b):mode==='title-asc'?noteTitleCollator.compare(a.title||'',b.title||''):mode==='title-desc'?noteTitleCollator.compare(b.title||'',a.title||''):noteTime(b)-noteTime(a);
+   return result||noteTime(b)-noteTime(a)||String(a.id).localeCompare(String(b.id));
+  });
  }
  function firstPage(note){
   return note.pages.find(p=>p.strokes?.length||p.background||p.objects?.length||p.texts?.some(t=>t.text))||note.pages[0];
@@ -13,9 +18,16 @@ window.TTStart=(()=>{
   if(tasks?.length)return tasks.map(row=>(row.done?'☑ ':'☐ ')+row.text.slice(0,90)).join('\n');
   return (note.body||page?.texts?.find(t=>t.text)?.text||note.transcripts?.[0]?.text||'').slice(0,360).trim();
  }
+ const calendarPaper=/^(W[1-9]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)(?:-[a-z0-9-]+)?\.png$/;
+ const noteKinds=[['all','全てのNote','Note'],['note','メモ一覧','メモ'],['calendar','カレンダー一覧','カレンダー'],['todo','ToDo一覧','ToDo'],['shopping','チェックリスト一覧','チェックリスト']];
+ function noteKind(n){
+  if((n.pages||[]).some(p=>calendarPaper.test(p.background?.asset?.name||'')))return 'calendar';
+  return ['todo','shopping'].includes(n.listView)?n.listView:'note';
+ }
+ function kindLabel(n){return noteKinds.find(([id])=>id===noteKind(n))[2]}
  function filterNotes(notes,query='',options={}){
   const q=query.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),days=Number(options.days)||0,cutoff=days?Date.now()-days*86400000:0;
-  return notes.filter(n=>(!q||String(n.title||'').normalize('NFKC').toLocaleLowerCase('ja-JP').includes(q))&&(!options.kind||(options.kind==='note'?!['todo','shopping'].includes(n.listView):n.listView===options.kind))&&(!options.folder||options.folder==='__none__'?!options.folder||!n.folderId:n.folderId===options.folder)&&(!days||n.updatedAt>=cutoff));
+  return notes.filter(n=>(!q||String(n.title||'').normalize('NFKC').toLocaleLowerCase('ja-JP').includes(q))&&(!options.kind||options.kind==='all'||noteKind(n)===options.kind)&&(!options.folder||options.folder==='__none__'?!options.folder||!n.folderId:n.folderId===options.folder)&&(!days||n.updatedAt>=cutoff));
  }
  function duplicate(source,id,title,uid,time){
   const next=JSON.parse(JSON.stringify(source)),pages=new Map(next.pages.map(p=>[p.id,uid()])),flows=new Map(),items=new Map(Object.values(next.lists||{}).flat().map(item=>[item.id,uid()]));
@@ -28,25 +40,39 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc29';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc30';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
-  const actions=el('div','start-actions');
-  for(const [kind,label] of [['note','新規メモ'],['todo','新規ToDo'],['shopping','新規チェックリスト'],['calendar','新規カレンダー']]){
-   const action=el('button','start-create',label);action.type='button';
-   action.onclick=()=>run(action,()=>h.create(kind));actions.append(action);
+  const actions=el('div','start-actions'),tabs=el('nav','start-tabs');
+  const createChoices=[['note','新規メモ'],['calendar','新規カレンダー'],['todo','新規ToDo'],['shopping','新規チェックリスト']];
+  function createMenu(label,className){
+   const menu=el('details','start-new-menu '+className),summary=el('summary','start-new-trigger'),choices=el('div','start-new-options');
+   summary.append(el('span','',label),el('span','start-new-arrow','▾'));
+   for(const [kind,caption] of createChoices){
+    const b=el('button','',caption);b.type='button';b.onclick=()=>{menu.open=false;run(b,()=>h.create(kind))};choices.append(b);
+   }
+   menu.append(summary,choices);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.open=false;summary.focus()}});
+   return menu;
   }
-  sidebar.append(brand,actions);
-  const library=el('section','start-library'),header=el('header','start-header'),heading=el('h1','','■メモ一覧');
+  const globalCreate=createMenu('＋新規Note','start-global-new');actions.append(globalCreate);
+  sidebar.append(brand,actions,tabs);
+  const library=el('section','start-library'),header=el('header','start-header'),heading=el('h1','','全てのNote');
   heading.id='start-heading';heading.tabIndex=-1;
-  const search=el('input','start-search');search.type='search';search.inputMode='search';search.placeholder='メモ名で検索';search.setAttribute('aria-label','メモ名で検索');
-  header.append(heading,search);
+  const headingRow=el('div','start-heading-row'),headingCreate=createMenu('＋新規','start-heading-new'),typeCreate=el('button','start-type-new','＋新規');
+  typeCreate.type='button';typeCreate.hidden=true;
+  typeCreate.onclick=()=>run(typeCreate,()=>h.create(currentTab));
+  headingRow.append(heading,headingCreate,typeCreate);
+  const search=el('input','start-search');search.type='search';search.inputMode='search';search.placeholder='Note名で検索';search.setAttribute('aria-label','Note名で検索');
+  const sort=el('select','start-sort');sort.setAttribute('aria-label','Noteの並び順');
+  const searchRow=el('div','start-search-row');searchRow.append(search,sort);header.append(headingRow,searchRow);
+  screen.addEventListener('pointerdown',e=>{for(const menu of [globalCreate,headingCreate])if(!menu.contains(e.target))menu.open=false});
   let selecting=false;const selected=new Set(),tools=el('div','start-tools');
   const button=(caption,action)=>{const b=el('button','secondary-small',caption);b.type='button';b.onclick=action;return b;};
   const fields=el('details','start-filter-menu'),filterSummary=el('summary','','絞込'),filterOptions=el('div','start-filter-options'),kind=el('select'),days=el('select'),folder=el('select');fields.append(filterSummary,filterOptions);
   const fill=(select,items,value)=>{select.replaceChildren(...items.map(([id,text])=>{const o=el('option','',text);o.value=id;return o;}));select.value=value;};
-  fill(kind,[['','すべて'],['note','通常メモ'],['todo','ToDo'],['shopping','チェックリスト']],'');fill(days,[['','全期間'],['7','過去7日'],['30','過去30日'],['90','過去90日']],'');kind.setAttribute('aria-label','メモの種類');days.setAttribute('aria-label','更新日の絞込');folder.setAttribute('aria-label','フォルダで絞込');
+  fill(sort,sortOptions,'updated-desc');
+  fill(kind,[['','すべて'],['note','通常メモ'],['calendar','カレンダー'],['todo','ToDo'],['shopping','チェックリスト']],'');fill(days,[['','全期間'],['7','過去7日'],['30','過去30日'],['90','過去90日']],'');kind.setAttribute('aria-label','メモの種類');days.setAttribute('aria-label','更新日の絞込');folder.setAttribute('aria-label','フォルダで絞込');
   const folderPicker=el('span','start-folder-picker'),folderArrow=el('span','start-folder-arrow','↕');folderPicker.id='start-folder-picker';folderPicker.hidden=true;folderArrow.setAttribute('aria-hidden','true');folderPicker.append(folder,folderArrow);
   const folderToggle=button('フォルダ',()=>{folderPicker.hidden=!folderPicker.hidden;folderToggle.setAttribute('aria-expanded',String(!folderPicker.hidden));});folderToggle.setAttribute('aria-expanded','false');folderToggle.setAttribute('aria-controls',folderPicker.id);filterOptions.append(kind,days);
   const createFolderValue='__create_folder__';let selectedFolder='';
@@ -59,12 +85,12 @@ window.TTStart=(()=>{
    selectedFolder=folder.value;limit=pageSize;refresh();
   };
   const selectionButton=button('選択',()=>{selecting=!selecting;if(!selecting)selected.clear();refresh();});selectionButton.setAttribute('aria-pressed','false');
-  const reset=button('リセット',()=>{search.value=kind.value=days.value=folder.value='';selected.clear();selecting=false;limit=pageSize;key='';refresh();});
+  const reset=button('リセット',()=>{search.value=kind.value=days.value=folder.value='';sort.value='updated-desc';selected.clear();selecting=false;limit=pageSize;key='';refresh();});
   const pairMenu=el('details','start-pair-menu'),pairSummary=el('summary','','横並び'),pairOptions=el('div','start-pair-options');pairMenu.append(pairSummary,pairOptions);
   const selectedPair=button('選択した2件を横並び',()=>{pairMenu.open=false;run(selectedPair,()=>h.pair?.([...selected]));});selectedPair.disabled=true;
   const choosePair=button('メモを2件指定して横並び',()=>{pairMenu.open=false;h.choosePair?.();});
-  const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=h.notes().slice().sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
-  for(const field of [kind,days])field.onchange=()=>{limit=pageSize;refresh();};
+  const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=orderNotes(h.notes()).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
+  for(const field of [kind,days,sort])field.onchange=()=>{limit=pageSize;refresh();};
   const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields,folderToggle,folderPicker);actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
   const keyboardHelp=window.TTStylus?.keyboardHelp();if(keyboardHelp)header.append(keyboardHelp);
   const selectedActions=el('div','start-selected-actions'),selectionCount=el('strong','','0件を選択'),selectionCommands=[];selectedActions.hidden=true;selectedActions.setAttribute('aria-label','選択したメモの操作');
@@ -78,26 +104,34 @@ window.TTStart=(()=>{
   more.type='button';more.hidden=true;
   library.append(header,status,grid,more);screen.append(sidebar,library);
   document.getElementById('app').append(screen);
-  const tabs=el('div','start-tabs'),memoTab=button('メモ一覧',()=>chooseTab(false)),calendarTab=button('カレンダー一覧',()=>chooseTab(true))
-  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','一覧の切替');
-  for(const b of [memoTab,calendarTab]){b.setAttribute('role','tab');b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?memoTab:e.key==='End'?calendarTab:b===memoTab?calendarTab:memoTab;next.click();next.focus()}}}
-  tabs.append(memoTab,calendarTab);heading.replaceChildren(tabs)
-  let calendarMode=false
-  const calendarPanel=el('section','calendar-library')
-  library.append(calendarPanel);calendarPanel.hidden=true
-  function chooseTab(showCalendar){
-   calendarMode=showCalendar
-   library.classList.toggle('calendar-mode',calendarMode)
-   memoTab.setAttribute('aria-selected',String(!calendarMode))
-   calendarTab.setAttribute('aria-selected',String(calendarMode));memoTab.tabIndex=calendarMode?-1:0;calendarTab.tabIndex=calendarMode?0:-1
-   calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false
-   key='';refresh()
+  let currentTab='all',calendarMode=false;
+  const calendarPanel=el('section','calendar-library');
+  library.append(calendarPanel);calendarPanel.hidden=true;
+  library.id='start-list-panel';library.setAttribute('role','tabpanel');
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Noteの種類');tabs.setAttribute('aria-orientation','vertical');
+  const tabButtons=noteKinds.map(([id,label],i)=>{
+   const b=button(label,()=>chooseTab(id));b.id='start-tab-'+id;b.dataset.kind=id;b.setAttribute('role','tab');b.setAttribute('aria-controls',library.id);
+   b.setAttribute('aria-selected',String(id==='all'));b.tabIndex=id==='all'?0:-1;
+   b.onkeydown=e=>{if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();const j=e.key==='Home'?0:e.key==='End'?noteKinds.length-1:(i+(e.key==='ArrowUp'?-1:1)+noteKinds.length)%noteKinds.length;tabButtons[j].click();tabButtons[j].focus()}};
+   tabs.append(b);return b;
+  });
+  library.setAttribute('aria-labelledby',tabButtons[0].id);
+  function chooseTab(id){
+   if(currentTab===id)return;
+   currentTab=id;calendarMode=id==='calendar';library.classList.toggle('calendar-mode',calendarMode);
+   heading.textContent=noteKinds.find(([name])=>name===id)[1];
+   library.setAttribute('aria-labelledby','start-tab-'+id);
+   for(const b of tabButtons){b.setAttribute('aria-selected',String(b.dataset.kind===id));b.tabIndex=b.dataset.kind===id?0:-1}
+   headingCreate.hidden=id!=='all';typeCreate.hidden=id==='all';typeCreate.setAttribute('aria-label','新規'+noteKinds.find(([name])=>name===id)[2]);
+   search.placeholder=(id==='all'?'Note':noteKinds.find(([name])=>name===id)[2])+'名で検索';
+   search.setAttribute('aria-label',search.placeholder);kind.hidden=id!=='all';kind.value='';search.value='';
+   calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false;globalCreate.open=false;headingCreate.open=false;
+   selecting=false;selected.clear();limit=pageSize;key='';refresh();
   }
-  memoTab.setAttribute('aria-selected','true');calendarTab.setAttribute('aria-selected','false');calendarTab.tabIndex=-1
   function renderCalendars(){
    const entries=[]
    for(const n of h.notes())for(const [i,p] of (n.pages||[]).entries()){
-    const m=/^(W[1-9]|D[12]|T[12]|M[123])-(\d{4}-\d\d-\d\d)(?:-[a-z0-9-]+)?\.png$/.exec(p.background?.asset?.name)
+    const m=calendarPaper.exec(p.background?.asset?.name)
     if(m)entries.push({n,p,i,day:m[2],type:m[1]})
    }
    entries.sort((a,b)=>b.day.localeCompare(a.day)||b.n.updatedAt-a.n.updatedAt)
@@ -166,7 +200,7 @@ window.TTStart=(()=>{
    const preview=el('div','start-preview');
    const fallback=text||(visual?'手書き・資料のプレビュー':note.attachments?.length?'添付のあるメモ':'空のメモ');
    preview.append(el('span','',fallback));
-   const meta=el('span','start-card-meta',(note.listView==='shopping'?'チェックリスト':note.listView==='todo'?'ToDo':'メモ')+'　·　'+h.date(note.updatedAt));
+   const meta=el('span','start-card-meta',kindLabel(note)+'　·　'+h.date(note.updatedAt));
    const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
    button.append(badges,preview,el('strong','start-card-title',name),footer);
@@ -187,10 +221,10 @@ window.TTStart=(()=>{
    const manageFolders=el('optgroup'),visibleFolders=el('optgroup');manageFolders.label='フォルダの管理';visibleFolders.label='表示するフォルダ';
    fill(manageFolders,[[createFolderValue,'＋ 新しいフォルダを作成…']],'');fill(visibleFolders,folderItems,'');folder.replaceChildren(manageFolders,visibleFolders);
    selectedFolder=folderItems.some(([id])=>id===folderValue)?folderValue:'';folder.value=selectedFolder;folder.title=folderItems.find(([id])=>id===selectedFolder)[1];
-   const all=h.notes();for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:kind.value,days:days.value,folder:folder.value}),device.id,cloud?.id);
+   const all=h.notes();for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
    selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
-   const nextKey=JSON.stringify([query,kind.value,days.value,folder.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
+   const nextKey=JSON.stringify([query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
    if(nextKey===key)return;
    key=nextKey;stopPreviews();
    if(typeof IntersectionObserver==='function'){
@@ -203,7 +237,7 @@ window.TTStart=(()=>{
    }
    const cards=shown.map(n=>card(n,device,cloud));
    grid.replaceChildren(...cards);
-   status.textContent=rows.length?rows.length.toLocaleString('ja-JP')+'件のメモ':query?'該当するメモが見つかりません。':'新規メモやToDoを作成できます。';
+   status.textContent=rows.length?rows.length.toLocaleString('ja-JP')+'件の'+noteKinds.find(([id])=>id===currentTab)[2]:query?'該当するNoteが見つかりません。':'表示するNoteはありません。';
    more.hidden=shown.length>=rows.length;
    queuePreview();
   }
@@ -230,5 +264,5 @@ window.TTStart=(()=>{
   badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
- return {duplicate,init,filterNotes,folderBadge};
+ return {duplicate,init,filterNotes,folderBadge,noteKind,orderNotes};
 })();

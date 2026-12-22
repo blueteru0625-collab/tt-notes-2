@@ -92,3 +92,39 @@ export function plannerDisplaySize({width,height,ratio,displayMode='auto',readab
 }
 export function plannerAnchor(rect,x,y){return {x:(x-rect.left)/Math.max(1,rect.width),y:(y-rect.top)/Math.max(1,rect.height)}}
 export function plannerZoom(value,factor){return Math.min(6,Math.max(.5,value*factor))}
+
+// Only compensate glyphs: positions, schedules, ink and export coordinates stay fixed.
+export function plannerTextFactors(viewW,viewH,paperW,paperH){
+ const sx=viewW/paperW,sy=viewH/paperH;
+ if(!(sx>0&&sy>0&&Number.isFinite(sx)&&Number.isFinite(sy)))return {x:1,y:1};
+ const s=Math.min(sx,sy);return {x:s/sx,y:s/sy};
+}
+export function withPlannerText(ctx,{x,y},draw){
+ if(Math.abs(x-1)<1e-6&&Math.abs(y-1)<1e-6)return draw();
+ const names=['fillText','strokeText','measureText'],original=names.map(k=>ctx[k]),own=names.map(k=>Object.getOwnPropertyDescriptor(ctx,k));
+ try{
+  for(const [i,k] of names.slice(0,2).entries())ctx[k]=function(text,px,py,...rest){
+   ctx.save();
+   try{
+    ctx.translate(px,py);
+    // Apply compensation along screen axes, even to a rotated text object.
+    const m=ctx.getTransform?.();
+    if(m)ctx.setTransform(m.a*x,m.b*y,m.c*x,m.d*y,m.e,m.f);else ctx.scale(x,y);
+    const widthFactor=m?Math.hypot(m.a*x,m.b*y)/(Math.hypot(m.a,m.b)||1):x;
+    return original[i].call(ctx,text,0,0,...(rest.length?[rest[0]/(widthFactor||x)]:[]));
+   }finally{ctx.restore()}
+  };
+  ctx.measureText=function(text){
+   const m=original[2].call(ctx,text),transform=ctx.getTransform?.();
+   const widthFactor=transform?Math.hypot(transform.a*x,transform.b*y)/(Math.hypot(transform.a,transform.b)||1):x;
+   const heightFactor=transform?Math.hypot(transform.c*x,transform.d*y)/(Math.hypot(transform.c,transform.d)||1):y;
+   return new Proxy(m,{get(target,key){
+    const v=target[key];
+    if(typeof v!=='number')return v;
+    if(key==='width'||key==='actualBoundingBoxLeft'||key==='actualBoundingBoxRight')return v*widthFactor;
+    return v*heightFactor;
+   }});
+  };
+  return draw();
+ }finally{names.forEach((k,i)=>{if(own[i])Object.defineProperty(ctx,k,own[i]);else delete ctx[k]})}
+}

@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom} from './planner-layout.mjs?v=rc29'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc29'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc29'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc29'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc29'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc30'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc30'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc30'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc30'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc30'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -202,7 +202,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  <div class="pack"><button id="minus" aria-label="縮小">−</button><button id="zoom" title="標準に戻す">標準</button><select id="fit" aria-label="表示合わせ" style="width:32px;padding:0"><option value=""> </option><option value="page">標準</option><option value="width">横合わせ</option><option value="height">縦合わせ</option></select><button id="plus" aria-label="拡大">＋</button></div></footer>`
  document.body.append(d)
  const q=s=>d.querySelector(s),c=q('canvas'),agenda=q('aside'),date=q('[type=date]'),status=q('output'),file=q('#ics-file'),titles=q('#ics-titles')
- let pair,name,busy=false,hits=[],spec,activeLayout=null
+ let pair,name,busy=false,hits=[],spec,activeLayout=null,redrawPaper=null,drawKey=''
  let importKind=null,pickerContext=null;
  const cancelled=q('#include-cancelled'),importActions=q('#import-actions'),importChoices=[...d.querySelectorAll('[data-import]')];
  const previousSource=kind=>kind==='delta'?api.deltaHandle:kind==='base'?api.handle:null;
@@ -261,6 +261,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   scroll.style.overflow=displayMode==='auto'&&fit==='page'&&zoom<=1?'hidden':'auto';
   q('#zoom').textContent=zoom!==1?Math.round(zoom*100)+'%':fit==='width'?'横合わせ':fit==='height'?'縦合わせ':displayMode==='readable'?'読みやすく':displayMode==='auto'?'画面いっぱい':'用紙比率'
   scale()
+  const factors=plannerTextFactors(size.width,size.height,c.width,c.height),key=factors.x.toFixed(5)+':'+factors.y.toFixed(5);
+  if(redrawPaper&&drawKey!==key){drawKey=key;redrawPaper(factors);editor.render()}
  }
  const observer=new ResizeObserver(resize);observer.observe(scroll)
  function keepAnchor(anchor,x,y){
@@ -354,25 +356,19 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
   if(suffix)name=name.replace(/\.png$/,'-'+suffix+'.png')
   c.style.cursor=['M1','W8'].includes(t)?'pointer':'default'
   q('#period').textContent=iso(pair[0])+' 〜 '+iso(pair[1])
-  ruled.replaceChildren();spread.classList.toggle('portrait',!useAxis&&!/^W[4568]$/.test(t));activeLayout=null;
+  redrawPaper=null;drawKey='';ruled.replaceChildren();spread.classList.toggle('portrait',!useAxis&&!/^W[4568]$/.test(t));activeLayout=null;
   function memoField(day,m,layout){
    const a=document.createElement('textarea'),j=(day.getUTCDay()+6)%7;
    a.setAttribute('aria-label',iso(day)+' 日別メモ');a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;
    a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%';
    a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j,layout);
   }
-  if(useAxis){
-   const v=period({asset:{name}});v.axis=axis;v.noMemo=noMemo;v.work=work;if(work)v.days=5;
-   activeLayout=drawAxis(c,v);
-   if(!noMemo)for(const b of activeLayout.boxes)if(b.memo)memoField(new Date(+pair[0]+b.j*86400000),b.memo,'modern');
-  }
-  if(!useAxis&&t==='W8'&&!noMemo)for(let j=0;j<(work?5:7);j++){
-   const a=document.createElement('textarea'),m=oldWeek?{x:910,w:650,y:work?140+j*188:j<5?140+j*152:900+(j-5)*90,h:j<5?128:64}:weeklyLayout(work,false).memo(j)
-   a.setAttribute('aria-label',iso(new Date(+pair[0]+j*86400000))+' 日別メモ')
-   a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%'
-   a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(pair[0]),j,oldWeek?'legacy':'modern')
-  }
-  hits=[];if(!useAxis)draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1',legacy:oldWeek})
+  function drawScene(fields){
+   if(useAxis){
+    const v=period({asset:{name}});v.axis=axis;v.noMemo=noMemo;v.work=work;if(work)v.days=5;
+    activeLayout=drawAxis(c,v);
+    if(fields&&!noMemo)for(const b of activeLayout.boxes)if(b.memo)memoField(new Date(+pair[0]+b.j*86400000),b.memo,'modern');
+   }else draw(c,t,pair,false,{work,noMemo:noMemo||t==='D1',legacy:oldWeek});
   if(extra){
    const copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0)
    c.width=3200
@@ -388,22 +384,30 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
     const lines=j<5?4:2
     ctx.fillStyle='#d3dee5'
     for(let l=1;l<=lines;l++)ctx.fillRect(910,top+32*l,650,1)
-    const a=document.createElement('textarea')
+    if(fields){const a=document.createElement('textarea')
     a.setAttribute('aria-label',iso(day)+' 日別メモ')
     a.style.cssText='position:absolute;left:56.875%;width:40.625%;top:'+top/11.2+'%;height:'+lines*32/11.2+'%'
-    ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j)
+    ruled.append(a);bind(a,iso(new Date(+day-j*86400000)),j)}
    }
+  }
+  }
+  drawScene(true);
+  if(!useAxis&&t==='W8'&&!noMemo)for(let j=0;j<(work?5:7);j++){
+   const a=document.createElement('textarea'),m=oldWeek?{x:910,w:650,y:work?140+j*188:j<5?140+j*152:900+(j-5)*90,h:j<5?128:64}:weeklyLayout(work,false).memo(j)
+   a.setAttribute('aria-label',iso(new Date(+pair[0]+j*86400000))+' 日別メモ')
+   a.style.cssText='position:absolute;left:'+m.x/16+'%;width:'+m.w/16+'%;top:'+m.y/11.2+'%;height:'+m.h/11.2+'%'
+   a.lang='ja';a.inputMode='text';a.autocapitalize='off';a.spellcheck=false;a.addEventListener('keydown',e=>e.stopPropagation());ruled.append(a);bind(a,iso(pair[0]),j,oldWeek?'legacy':'modern')
   }
   const template=document.createElement('canvas');template.width=c.width;template.height=c.height;template.getContext('2d').drawImage(c,0,0)
   spec={name,width:c.width,height:c.height,title:'手帳 '+iso(pair[0])+' '+({'W8':'週','W1':'週間時間割','M1':'月','T1':'3日','D1':'1日'}[t]||t)+(suffix?' '+suffix:''),blob:()=>new Promise((resolve,reject)=>template.toBlob(b=>b?resolve(b):reject(Error('用紙画像を作成できません')),'image/png'))}
   editor.update(spec)
-  resize();agenda.replaceChildren()
+  agenda.replaceChildren()
   importState();sourceInfo();q('#clear').hidden=!api.info
   if(!busy)report([api.info||'ICS未読込',api.cloudStatus].filter(Boolean).join(' ／ '))
   try{
    const v=period({asset:{name}});v.noMemo=noMemo||!useAxis&&t==='D1';v.work=work;if(work)v.days=5
    const items=api.events(v)
-   paint(c.getContext('2d'),v,items,hits)
+   redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{drawScene(false);hits=[];paint(c.getContext('2d'),v,items,hits)});
    if(!items.length)agenda.append('この期間に表示する予定はありません')
    const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0')
    let last=-1
@@ -413,7 +417,8 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
     const b=document.createElement('button');b.textContent=(e.all?'終日':hm(e.a)+'–'+hm(e.b))+' '+e.title
     b.onclick=()=>inspectEvent(v,e);agenda.append(b)
    }
-  }catch(err){agenda.textContent=err.message}
+  }catch(err){agenda.textContent=err.message;redrawPaper=factors=>withPlannerText(c.getContext('2d'),factors,()=>{drawScene(false);hits=[]})}
+  resize()
  }
  async function sourceFile(ref){
   if(ref?.kind==='drive')return readDriveICS(ref.id);

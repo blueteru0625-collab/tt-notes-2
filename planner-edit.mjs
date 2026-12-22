@@ -1,3 +1,4 @@
+import {plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc30';
 // The planner overlays editable note content on the live calendar; coordinates stay in note space.
 const copy=v=>v==null?null:structuredClone(v);
 const penModes=['pen','pencil','marker'],eraseModes=['erase','range','lasso'],shapeModes=['rect','ellipse','line','arrow'];
@@ -93,8 +94,10 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
     loading.add(o.asset.id);bridge.image(o.asset).then(im=>{images.set(o.asset.id,im);if(images.size>20)images.delete(images.keys().next().value);render()}).catch(()=>say('一部の画像は未取得です。同期を確認してください。')).finally(()=>loading.delete(o.asset.id))
    }
    const entries=C.layerEntries(p).filter(x=>x.kind!=='texts'||!x.item.id.startsWith('tt-day-'));
-   C.drawLayerEntries(ctx,entries,bridge.drawStroke,images);
-   const body=C.bodyText(p);if(body)C.drawTexts(ctx,{texts:[body]});
+   withPlannerText(ctx,plannerTextFactors(spread.clientWidth,spread.clientHeight,ink.width,ink.height),()=>{
+    C.drawLayerEntries(ctx,entries,bridge.drawStroke,images);
+    const body=C.bodyText(p);if(body)C.drawTexts(ctx,{texts:[body]});
+   });
   }
   if(draft&&!eraseModes.includes(draft.mode))bridge.drawStroke(ctx,stroke(p,draft));
   else if(draft&&draft.mode!=='erase'){
@@ -164,7 +167,7 @@ export function attachPlannerEditor(d,spread,base,ruled,bridge){
  ink.addEventListener('pointerup',end);ink.addEventListener('pointercancel',end);base.addEventListener('pointerup',end);base.addEventListener('pointercancel',end);
  function startText(pt){
   activeDaily=null;const p=page(),g=geom(p),position=map(pt,g);
-  let old=(p?.texts||[]).find(t=>!t.id.startsWith('tt-day-')&&t.id!==C.bodyId&&C.textBoxHit(t,position,ink.getContext('2d')));
+  const ctx=ink.getContext('2d');let old=withPlannerText(ctx,plannerTextFactors(spread.clientWidth,spread.clientHeight,ink.width,ink.height),()=> (p?.texts||[]).find(t=>!t.id.startsWith('tt-day-')&&t.id!==C.bodyId&&C.textBoxHit(t,position,ctx)));
   if(old)pt=[(old.x-g.x)/g.w,(old.y-g.y)/g.h,.5];
   const box=document.createElement('div');box.className='planner-text-box';textbox=box;d.dataset.editActive='1';
   const a=document.createElement('textarea');a.lang='ja';a.inputMode='text';a.maxLength=10000;a.setAttribute('aria-label','手帳に入力する文字');a.placeholder='ここに文字を入力';
