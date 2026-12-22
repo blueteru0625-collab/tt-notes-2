@@ -49,6 +49,15 @@ window.TTStart=(()=>{
   const text=document.createElement('span');text.className='note-type-label';text.textContent=label;
   node.replaceChildren(noteIcon(kind),text);return node
  }
+ function latestByKind(notes){
+  const best=new Map();
+  for(const n of notes){
+   if(n.deleted||n.kind==='folder')continue;
+   const k=noteKind(n),old=best.get(k);
+   if(!old||noteTime(n)>noteTime(old)||noteTime(n)===noteTime(old)&&String(n.id)<String(old.id))best.set(k,n);
+  }
+  return new Map([...best].map(([k,n])=>[n.id,k]));
+ }
  function kindLabel(n){return noteKinds.find(([id])=>id===noteKind(n))[2]}
  function filterNotes(notes,query='',options={}){
   const q=query.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),days=Number(options.days)||0,cutoff=days?Date.now()-days*86400000:0;
@@ -90,7 +99,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc33';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc34';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -180,7 +189,12 @@ window.TTStart=(()=>{
    calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false;globalCreate.open=false;headingCreate.open=false;
    selecting=false;selected.clear();limit=pageSize;key='';refresh();
   }
+  function addLatest(target,n,latest){
+   const k=latest.get(n.id);
+   if(k)target.append(el('span','start-badge category-recent recent-'+k,kindLabel(n)+'最新'));
+  }
   function renderCalendars(){
+   const latest=latestByKind(h.notes());let marked=false;
    const entries=[]
    for(const n of h.notes())for(const [i,p] of (n.pages||[]).entries()){
     const m=calendarPaper.exec(p.background?.asset?.name)
@@ -193,14 +207,16 @@ window.TTStart=(()=>{
    const views=el('div','cal-views')
    for(const [id,label] of [['W8','週間'],['M1','月間'],['T1','3日'],['D1','1日']]){
     const b=button('',()=>run(b,()=>h.planner(id)));b.classList.add('cal-view-card');b.setAttribute('aria-label',label+'を開く');
-    b.append(plannerPreview(id),el('strong','cal-view-caption',label));views.append(b)
+    const preview=plannerPreview(id),caption=el('strong','cal-view-caption',label+'（見本）');
+    b.append(preview,caption);views.append(b);
+    h.preview?.(id,preview).then(count=>{if(typeof count==='number')caption.textContent=label+(count<0?'':' ・ '+count+'件')}).catch(()=>{});
    }
    calendarPanel.append(views,el('h3','','カレンダーメモ　'+entries.length+'件'))
    if(!entries.length)calendarPanel.append(el('p','','手帳に書き込んだ日別メモや、作成したカレンダー用紙がここに並びます。'))
    const cards=el('div','start-grid')
    for(const {n,p,i,day,type} of entries){
     const b=button('',()=>run(b,()=>h.calendarPage(n.id,p.id)))
-    b.className='start-card calendar-entry'
+    b.className='start-card calendar-entry';if(!marked&&latest.get(n.id)==='calendar'){addLatest(b,n,latest);marked=true}
     const sample=(p.texts||[]).map(x=>x.text).filter(Boolean).join('　').slice(0,100)
     b.append(el('small','',day+'　'+(['W8','W9'].includes(type)?'旧用紙 ':'')+({M:'月',W:'週',D:'1日',T:'3日'}[type[0]])+'　'+(i+1)+'ページ'),iconContent(el('strong','start-card-title'),'calendar',h.title(n)),el('span','',sample||((p.strokes||[]).length?'手書きあり':'用紙を開く')))
     cards.append(b)
@@ -236,12 +252,12 @@ window.TTStart=(()=>{
     finally{working=false;queuePreview();}
    });
   }
-  function card(note,device,cloud){
+  function card(note,device,cloud,latest){
    const page=firstPage(note),text=previewText(note,page);
    const visual=!!(page?.strokes?.length||page?.background||page?.objects?.length);
    const button=el('button','start-card'),name=h.title(note);
    button.type='button';button.setAttribute('aria-label',name+'を開く');
-   const badges=el('div','start-card-badges');
+   const badges=el('div','start-card-badges');addLatest(badges,note,latest);
    if(note.id===device.id){
     badges.append(el('span','start-badge device-recent',device.edited?'この端末で最後に編集':'この端末で前回開いた'));
     button.classList.add('device-recent');
@@ -274,10 +290,10 @@ window.TTStart=(()=>{
    const manageFolders=el('optgroup'),visibleFolders=el('optgroup');manageFolders.label='フォルダの管理';visibleFolders.label='表示するフォルダ';
    fill(manageFolders,[[createFolderValue,'＋ 新しいフォルダを作成…']],'');fill(visibleFolders,folderItems,'');folder.replaceChildren(manageFolders,visibleFolders);
    selectedFolder=folderItems.some(([id])=>id===folderValue)?folderValue:'';folder.value=selectedFolder;folder.title=folderItems.find(([id])=>id===selectedFolder)[1];
-   const all=h.notes();for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
+   const all=h.notes(),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
    selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
-   const nextKey=JSON.stringify([query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
+   const nextKey=JSON.stringify([[...latest],query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
    if(nextKey===key)return;
    key=nextKey;stopPreviews();
    if(typeof IntersectionObserver==='function'){
@@ -288,7 +304,7 @@ window.TTStart=(()=>{
      queuePreview();
     },{root:screen,rootMargin:'120px'});
    }
-   const cards=shown.map(n=>card(n,device,cloud));
+   const cards=shown.map(n=>card(n,device,cloud,latest));
    grid.replaceChildren(...cards);
    status.textContent=rows.length?rows.length.toLocaleString('ja-JP')+'件の'+noteKinds.find(([id])=>id===currentTab)[2]:query?'該当するNoteが見つかりません。':'表示するNoteはありません。';
    more.hidden=shown.length>=rows.length;
@@ -303,7 +319,7 @@ window.TTStart=(()=>{
   }
   function close(){
    if(screen.hidden)return;
-   listScroll=screen.scrollTop;stopPreviews();key='';grid.replaceChildren();screen.hidden=true;
+   listScroll=screen.scrollTop;stopPreviews();calendarPanel.replaceChildren();key='';grid.replaceChildren();screen.hidden=true;
    document.body.classList.remove('start-screen-open');
   }
   function quickOpen(){
@@ -325,12 +341,12 @@ window.TTStart=(()=>{
     const apply=button('変更',()=>run(apply,async()=>{await h.classify([active.id],choice.value);render()}));footer.append(label,apply);
    }
    function render(){
-    const matches=orderNotes(filterNotes(h.notes(),query.value,{kind:category.value}),sort.value);
+    const all=h.notes(),latest=latestByKind(all);const matches=orderNotes(filterNotes(all,query.value,{kind:category.value}),sort.value);
     rows.replaceChildren();
     for(const n of matches){
      const row=button('',async()=>{if(opening)return;await run(row,async()=>{if(await h.open(n.id))dialog.close()})});
      row.className='note-switch-row';row.append(iconContent(el('strong',''),noteKind(n),h.title(n)),el('small','',h.date(n.updatedAt)));
-     if(n.id===h.activeId?.()){row.classList.add('current');row.setAttribute('aria-current','true')}
+     addLatest(row,n,latest);if(n.id===h.activeId?.()){row.classList.add('current');row.setAttribute('aria-current','true')}
      rows.append(row);
     }
     if(!matches.length)rows.append(el('p','start-status','該当するNoteはありません。'));
@@ -350,5 +366,5 @@ window.TTStart=(()=>{
   badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
- return {duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
+ return {latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
 })();

@@ -1805,3 +1805,9 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .note-switch-footer label{display:flex;align-items:center;gap:8px;font-size:12px}
 @media(max-width:850px){.cal-views{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 @media(max-width:480px){.cal-views .cal-view-card{padding:5px;gap:4px}.cal-view-caption{font-size:12px}#quick-note-switch{padding:4px 5px}#quick-note-switch svg{display:none}.note-switch-row{flex-wrap:wrap}}
+
+.start-badge.category-recent{font-size:11px;line-height:1.45;white-space:nowrap;background:#efe6fa;color:#67408c;align-self:flex-start}
+.start-badge.recent-calendar{background:#fbe5ed;color:#8b365d}
+.start-badge.recent-todo{background:#ffe8da;color:#893e20}
+.start-badge.recent-shopping{background:#f4e6f3;color:#783878}
+.note-switch-row .category-recent{align-self:center}

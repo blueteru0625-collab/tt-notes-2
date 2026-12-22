@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc33'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc33'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc33'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc33'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc33'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc34'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc34'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc34'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc34'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc34'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){
@@ -10,12 +10,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  else{t=['M1','T1','D1'].includes(action)?action:'W8';raw=today()}
  let originView=null;
  let noMemo=false,weekdays=false,axis='v',memoPercent=40,two=false,displayMode='auto',legacyOther=!!initial&&initial.t!=='W8'&&!initial.axis,previousMonth=!!initial&&initial.t==='M1'&&!initial.fullMonth,oldWeek=initial?.t==='W8'&&!initial.modern,oldOriginal=oldWeek&&initial?.legacy;
- function loadViewSettings(kind){
-  const def=kind==='M1'?{noMemo:true,axis:'h',memoPercent:40,two:false}:{noMemo:false,axis:'v',memoPercent:40,two:false};
-  let stored={};try{stored=JSON.parse(globalThis.TTStorage?.getItem('tt_view_mode_'+kind)||'{}')||{}}catch{}
-  noMemo=typeof stored.noMemo==='boolean'?stored.noMemo:def.noMemo;axis=stored.axis==='h'||stored.axis==='v'?stored.axis:def.axis;
-  memoPercent=[20,30,40,50,60,70].includes(stored.memoPercent)?stored.memoPercent:def.memoPercent;two=!!stored.two&&noMemo&&kind==='W8';
- }
+ function loadViewSettings(kind){({noMemo,axis,memoPercent,two}=viewSettings(kind))}
  function saveViewSettings(){try{globalThis.TTStorage?.setItem('tt_view_mode_'+t,JSON.stringify({noMemo,axis,memoPercent,two}))}catch{}}
  try{weekdays=globalThis.TTStorage?.getItem('tt_view_days')==='5';displayMode=globalThis.TTStorage?.getItem('tt_view_size')||'auto'}catch{}
  loadViewSettings(t);
@@ -495,17 +490,7 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  axisMode.onchange=()=>applySettings(()=>{axis=axisMode.value;oldWeek=false;legacyOther=false});
  q('#correct-delta').onclick=async()=>{if(busy)return;busy=true;try{if(await api.correctDelta(report)){busy=false;show();report('差分の適用期間を変更しました')}}finally{busy=false}};
  function describe(pageRaw,preferLegacy=oldWeek){
-  const work=weekdays&&['W8','W1'].includes(t),periodPair=range(t,pageRaw,1)[0],first=iso(periodPair[0]);
-  const existing=key=>saved.has(key)||!!bridge.find(key);
-  const oldSaved=existing('W9-'+first+'.png')||existing('W8-'+first+'.png'),legacy=!!preferLegacy&&t==='W8'&&oldSaved;
-  const oldOriginal=legacy&&!existing('W9-'+first+'.png')&&existing('W8-'+first+'.png');
-  if(work){periodPair[1]=new Date(+periodPair[0]+(two?11:4)*86400000);if(pageRaw>iso(periodPair[1]))pageRaw=first}else if(two&&t==='W8')periodPair[1]=new Date(+periodPair[0]+13*86400000);
-  const fullMonth=t==='M1'&&!legacyOther&&!previousMonth,customMemo=!noMemo&&memoPercent!==40&&!legacy, useAxis=!legacy&&(axis==='h'||t!=='W8'&&!legacyOther||two||customMemo),extra=!useAxis&&!noMemo&&['W1','T1','D1','M1'].includes(t);
-  const suffix=(useAxis?[work?'work':'',noMemo?'nomemo':'spread','axis-'+axis,fullMonth?'fullmonth':'',two?'two':'',customMemo?'memo'+memoPercent:'']:[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?pageRaw:'']).filter(Boolean).join('-');
-  const base=(t==='W8'?(legacy?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+first;
-  const pageName=base+(suffix?'-'+suffix:'')+'.png';
-  const v=period({asset:{name:pageName}});if(useAxis)v.axis=axis;v.noMemo=noMemo||!useAxis&&t==='D1';v.work=work;if(work&&!two)v.days=5;
-  return {t,pair:periodPair,raw:pageRaw,name:pageName,work,legacy,oldOriginal,useAxis,extra,suffix,noMemo,v};
+  return describePage(pageRaw,{t,weekdays,two,noMemo,axis,memoPercent,legacyOther,previousMonth,preferLegacy,saved,bridge});
  }
  // Shared drawing for the full editable page and lightweight read-only neighboring previews.
  function drawScene(target,p,field){
@@ -668,4 +653,43 @@ export function openPlanner(api,write,initial,saved,action,bind,bridge){
  d.showModal();show();cloudStatus();void api.syncCalendar?.(true)
  if(['prev','today','next'].includes(action))q('#'+action).click()
  // The requested view was selected before the first render.
+}
+
+ function viewSettings(kind){
+  let noMemo,axis,memoPercent,two;
+  const def=kind==='M1'?{noMemo:true,axis:'h',memoPercent:40,two:false}:{noMemo:false,axis:'v',memoPercent:40,two:false};
+  let stored={};try{stored=JSON.parse(globalThis.TTStorage?.getItem('tt_view_mode_'+kind)||'{}')||{}}catch{}
+  noMemo=typeof stored.noMemo==='boolean'?stored.noMemo:def.noMemo;axis=stored.axis==='h'||stored.axis==='v'?stored.axis:def.axis;
+  memoPercent=[20,30,40,50,60,70].includes(stored.memoPercent)?stored.memoPercent:def.memoPercent;two=!!stored.two&&noMemo&&kind==='W8';
+  return {noMemo,axis,memoPercent,two};
+ }
+ function describePage(pageRaw,{t,weekdays,two,noMemo,axis,memoPercent,legacyOther,previousMonth,preferLegacy,saved,bridge}){
+  const work=weekdays&&['W8','W1'].includes(t),periodPair=range(t,pageRaw,1)[0],first=iso(periodPair[0]);
+  const existing=key=>saved.has(key)||!!bridge.find(key);
+  const oldSaved=preferLegacy&&(existing('W9-'+first+'.png')||existing('W8-'+first+'.png')),legacy=!!preferLegacy&&t==='W8'&&oldSaved;
+  const oldOriginal=legacy&&!existing('W9-'+first+'.png')&&existing('W8-'+first+'.png');
+  if(work){periodPair[1]=new Date(+periodPair[0]+(two?11:4)*86400000);if(pageRaw>iso(periodPair[1]))pageRaw=first}else if(two&&t==='W8')periodPair[1]=new Date(+periodPair[0]+13*86400000);
+  const fullMonth=t==='M1'&&!legacyOther&&!previousMonth,customMemo=!noMemo&&memoPercent!==40&&!legacy, useAxis=!legacy&&(axis==='h'||t!=='W8'&&!legacyOther||two||customMemo),extra=!useAxis&&!noMemo&&['W1','T1','D1','M1'].includes(t);
+  const suffix=(useAxis?[work?'work':'',noMemo?'nomemo':'spread','axis-'+axis,fullMonth?'fullmonth':'',two?'two':'',customMemo?'memo'+memoPercent:'']:[work?'work':'',noMemo&&['W8','D1'].includes(t)?'nomemo':'',extra?'spread':'',extra&&t==='M1'?pageRaw:'']).filter(Boolean).join('-');
+  const base=(t==='W8'?(legacy?(oldOriginal?'W8':'W9'):'W7'):t)+'-'+first;
+  const pageName=base+(suffix?'-'+suffix:'')+'.png';
+  const v=period({asset:{name:pageName}});if(useAxis)v.axis=axis;v.noMemo=noMemo||!useAxis&&t==='D1';v.work=work;if(work&&!two)v.days=5;
+  return {t,pair:periodPair,raw:pageRaw,name:pageName,work,legacy,oldOriginal,useAxis,extra,suffix,noMemo,v};
+ }
+
+// Render from the already loaded local calendar. Never persist preview pixels.
+export function previewPlanner(t,canvas,api){
+ let weekdays=false;try{weekdays=globalThis.TTStorage?.getItem('tt_view_days')==='5'}catch{}
+ const page=describePage(today(),{t,weekdays,...viewSettings(t)}),{v,work,useAxis,pair,noMemo}=page;
+ const tmp=document.createElement('canvas');
+ try{
+  if(useAxis)drawAxis(tmp,v);else draw(tmp,t,pair,false,{work,noMemo});
+  const events=(api?.events(v)||[]).filter(e=>!work||e.j%7<5);
+  paint(tmp.getContext('2d'),v,events,[]);
+  canvas.width=720;canvas.height=480;
+  const ctx=canvas.getContext('2d'),scale=Math.min(720/tmp.width,480/tmp.height);
+  ctx.fillStyle='#fffefa';ctx.fillRect(0,0,720,480);
+  ctx.drawImage(tmp,(720-tmp.width*scale)/2,(480-tmp.height*scale)/2,tmp.width*scale,tmp.height*scale);
+  return api?.info?events.length:-1;
+ }finally{tmp.width=tmp.height=1}
 }
