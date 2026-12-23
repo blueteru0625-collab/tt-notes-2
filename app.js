@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc37'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc38'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc37')
+      const mod=await import('./outlook.mjs?v=rc38')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc37')
+      const {openPlanner}=await import('./planner.mjs?v=rc38')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc37')
+      const {openCalendar}=await import('./calendar.mjs?v=rc38')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -3077,7 +3077,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc37')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc38')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3256,8 +3256,8 @@
     finishActions.className='input-finish-actions';
     const objectToggle=document.createElement('button');
     objectToggle.id='phone-objects';objectToggle.type='button';objectToggle.className='secondary-small';
-    objectToggle.textContent='ｵﾌﾞｼﾞｪｸﾄ';
-    objectToggle.title='挿入ツール';
+    objectToggle.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="8" height="8" rx="1.6"/><circle cx="6" cy="18" r="4"/><path d="M17.5 13 22 21h-9zM17.5 2v8m-4-4h8"/></svg><span>挿入</span>';
+    objectToggle.title='オブジェクトを挿入（文字枠・図形・表・画像・カレンダー）';
     objectToggle.setAttribute('aria-label',objectToggle.title);objectToggle.setAttribute('aria-controls','object-tools-row');objectToggle.setAttribute('aria-expanded','false');
     objectToggle.onclick=()=>setInsertToolsOpen(!document.body.classList.contains('phone-objects-open'));
     finishActions.append(objectToggle,document.querySelector('.history-actions'));
@@ -3387,7 +3387,7 @@
     startScreen=window.TTStart.init({
       plannerPreview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc37');
+        const mod=await import('./planner.mjs?v=rc38');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -3803,7 +3803,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc37').then(mod=>{
+    void import('./outlook.mjs?v=rc38').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

@@ -1,6 +1,6 @@
-import {axisLayout} from './planner-layout.mjs?v=rc37'
-import {weeklyLayout} from './calendar.mjs?v=rc37'
-import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas,explicitCoverage} from './calendar-sync.mjs?v=rc37'
+import {axisLayout} from './planner-layout.mjs?v=rc38'
+import {weeklyLayout} from './calendar.mjs?v=rc38'
+import {calendarPayload,calendarRecord,activeCalendarDelta,combinedCalendar,retainedDeltas,explicitCoverage} from './calendar-sync.mjs?v=rc38'
 const redirect=new URL('./outlook-callback.html',import.meta.url).href;
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 async function msLogin(client_id,tenant){
@@ -257,7 +257,7 @@ export function setup(getPage,getGeometry,button){
  }
  async function showRecord(next,resetHandle=true,updateTitles=true){
   if(session&&!session.local)return
-  const {restoreCalendar}=await import('./ics.mjs?v=rc37')
+  const {restoreCalendar}=await import('./ics.mjs?v=rc38')
   if(record!==next)return
   if(next?.deleted||!next?.data){session=null;enabled=false;loadedAt='';clear();update('予定はありません')}
   else{
@@ -327,7 +327,7 @@ export function setup(getPage,getGeometry,button){
   await syncCalendar(true,true);return true
  }
  async function selectDeltaCoverage(data,existing=null){
-  const {differentialSuggestion}=await import('./ics.mjs?v=rc37');
+  const {differentialSuggestion}=await import('./ics.mjs?v=rc38');
   const suggested=differentialSuggestion(data),initial=suggested.coverage||existing;
   return new Promise(resolve=>{
    const box=document.createElement('dialog');box.setAttribute('aria-label','差分更新の対象期間');box.style.cssText='width:min(430px,92vw);max-height:85dvh;overflow:auto;border:1px solid #bdcfda;border-radius:12px;padding:20px;color:#213a55';
@@ -362,7 +362,7 @@ export function setup(getPage,getGeometry,button){
   const id=++version
   feedback.textContent='確認中…'
   try{
-   const {loadSnapshot}=await import('./ics.mjs?v=rc37')
+   const {loadSnapshot}=await import('./ics.mjs?v=rc38')
    const local=await loadSnapshot(file,n=>{
     if(id!==version)throw Error('中断')
     feedback.textContent='読み込み中 '+n+'%';report(feedback.textContent)
