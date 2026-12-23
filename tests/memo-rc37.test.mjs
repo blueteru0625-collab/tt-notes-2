@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+for(const file of ['canvas','body-flow','paper-settings','start'])await import('../'+file+'.js');
+const ctx={measureText:t=>({width:t.length*16})},C=SumiCanvas;
+const target=TTPaper.preset('vertical',{}),a4=TTPaper.preset('a4p',{});
+const page=(id,canvas,txt,y)=>({id,canvas,texts:txt?[{id:C.bodyId,text:txt,size:26,width:920,y:0,x:40}]:[],objects:[],strokes:y?[{id:id+'s',tool:'pen',size:4,points:[[100,y,.5],[180,y+40,.7]]}]:[]});
+const header='■会議：定例\n■日時：明日\n■場所：会議室\n■出席者：参加者';
+const convert=(note,scope='all')=>TTPaper.convert(note,1,target,ctx,()=> 'new',{scope});
+for(const canvas of [a4,target]){
+ const a=page('a',canvas,header,900),b=page('b',canvas,'次の議題',50);
+ const note={pages:[a,b],pageIndex:1},before=structuredClone(note);
+ const {note:n}=convert(note);assert.equal(n.pages.length,1);assert.equal(n.pageIndex,0);
+ const joined=n.pages[0];assert.equal(joined.strokes.length,2);
+ assert.deepEqual(joined.strokes[0],a.strokes[0]);assert(joined.strokes[1].points[0][1]>940);
+ assert.equal(joined.strokes[1].points[1][2],.7);
+ assert(C.bodyText(joined).text.includes('次の議題'));assert(C.bodyText(joined).text.startsWith(header));
+ assert.deepEqual(note,before);assert.equal(convert(note,'page').note.pages.length,2);
+ assert.equal(convert(n).note.pages[0].strokes.length,2);
+ const front=page('h',canvas,header),ink=page('i',canvas,'',30);
+ assert.equal(TTStart.meetingPreview({pages:[front,ink]},front).page,ink);
+ assert.equal(TTStart.meetingPreview({pages:[a]},a).heading.split('\n').length,2);
+ const words=page('t',canvas,header+'\n\n本題');
+ assert.equal(TTStart.meetingPreview({pages:[words]},words).body,'本題');
+ assert(convert({pages:[front,{...ink,background:{asset:{name:'bg'}}}]}).error);
+}
+console.log('PASS: A4 and existing continuous pages, pressure, scope, source preservation, meeting previews');
+const pen1=page('one',a4,'',900),pen2=page('two',target,'',25);
+pen2.ocr={text:'認識結果'};
+const merged=convert({pages:[pen1,pen2]}).note.pages[0];
+assert.equal(merged.ocr.text,pen2.ocr.text);
+assert.equal(merged.strokes.length,2);
+assert(merged.strokes[1].points[0][1]>940);
+pen1.ocr={text:'別の結果'};
+assert(convert({pages:[pen1,pen2]}).error);

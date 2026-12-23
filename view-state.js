@@ -75,7 +75,7 @@ window.TTViewState=(()=>{
    const pref=valid?value:{mode:'standard'};preferences.set(id,pref);return pref;
   }
   function zoom(mode,page,viewport,scale){
-   const g=canvas.pageGeometry(page),width=Math.max(40,viewport.width);
+   const g=mode==='height'||!canvas.geometry?canvas.pageGeometry(page):canvas.geometry(page.canvas),width=Math.max(40,viewport.width);
    const target=mode==='height'?viewport.height*g.w/g.h:mode==='width'?width:mode==='manual'?scale*g.w:Math.min(width,780*g.w/1000);
    return clamp(target/width,.25,4);
   }
@@ -91,7 +91,7 @@ window.TTViewState=(()=>{
   function remember(note,viewport,value,mode='manual'){
    if(!enabled||!note)return;
    const page=note.pages[note.pageIndex||0];if(!page||canvas.settings(page.canvas).mode!=='page')return;
-   const pref={mode,...(mode==='manual'?{scale:value*viewport.width/canvas.pageGeometry(page).w}:{})};
+   const pref={mode,...(mode==='manual'?{scale:value*viewport.width/(canvas.geometry?canvas.geometry(page.canvas):canvas.pageGeometry(page)).w}:{})};
    preferences.set(note.id,pref);try{storage.setItem(key(note.id),JSON.stringify(pref));}catch{}
   }
   return {enabled,zoom,apply,remember};

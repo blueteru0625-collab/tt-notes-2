@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc36'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc37'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc36')
+      const mod=await import('./outlook.mjs?v=rc37')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc36')
+      const {openPlanner}=await import('./planner.mjs?v=rc37')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc36')
+      const {openCalendar}=await import('./calendar.mjs?v=rc37')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -884,9 +884,17 @@
     }
   }
   let scrollMomentum=0;
+  let panFrame=0,panX=0,panY=0;
+  function flushFingerPan(){
+    if(panFrame)cancelAnimationFrame(panFrame);
+    panFrame=0;
+    if(panY)$('editor').scrollTop+=panY;
+    if(panX)paperScrollHost().scrollLeft+=panX;
+    panX=panY=0;
+  }
   function stopScrollMomentum(){if(scrollMomentum)cancelAnimationFrame(scrollMomentum);scrollMomentum=0;}
   function endPaperTouch(e){
-    const last=touchScroll;touchScroll=null;
+    flushFingerPan();const last=touchScroll;touchScroll=null;
     if(e.type!=='touchend'||e.touches?.length||!last||performance.now()-last.time>100)return;
     let vx=last.vx||0,vy=last.vy||0,time=performance.now();
     if(Math.hypot(vx,vy)<.08)return;
@@ -914,9 +922,13 @@
     if(!$('pen-only').checked&&!fingerScroll){touchScroll=null;return;}
     e.preventDefault();
     const fingers=Array.from(e.touches).filter(t=>t.touchType!=='stylus');
-    if(drawing||panStart||now()-lastInkAt<350||fingers.length!==(fingerScroll?1:2)){touchScroll=null;return;}
+    if(drawing||panStart||now()-lastInkAt<90||fingers.length!==(fingerScroll?1:2)){touchScroll=null;return;}
     const x=fingers.reduce((sum,t)=>sum+t.clientX,0)/fingers.length,y=fingers.reduce((sum,t)=>sum+t.clientY,0)/fingers.length,ids=fingers.map(t=>t.identifier).sort().join(',');
-    if(e.type==='touchmove'&&touchScroll?.ids===ids){$('editor').scrollTop+=touchScroll.y-y;paperScrollHost().scrollLeft+=touchScroll.x-x;}
+    if(e.type==='touchmove'&&touchScroll?.ids===ids){
+      const dx=touchScroll.x-x,dy=touchScroll.y-y;
+      panX+=dx;panY+=dy;
+      if(!panFrame)panFrame=requestAnimationFrame(flushFingerPan);
+    }
     const time=performance.now(),previous=touchScroll,dt=previous?Math.max(1,time-previous.time):16;
     const vx=previous?.ids===ids?(previous.x-x)/dt:0,vy=previous?.ids===ids?(previous.y-y)/dt:0;
     touchScroll={ids,x,y,time,vx:clip(vx,-3,3),vy:clip(vy,-3,3)};
@@ -930,7 +942,7 @@
     stopScrollMomentum();
     if(pinchControl?.active()||current()?.deleted)return;
     const shape=shapeTools.includes(tool)&&!panMode;
-    if(e.pointerType==='pen')touchScroll=null;
+    if(e.pointerType==='pen'){flushFingerPan();touchScroll=null;}
     if(drawing||panStart||(e.pointerType==='mouse'&&e.button!==0)||((shape||panMode)&&e.pointerType==='touch'&&e.isPrimary===false))return;
     const page=notePage();
     if(panMode&&page&&canvasSettings(page).mode==='infinite'){
@@ -1756,7 +1768,15 @@
       };
       // Keep the original paragraphs so the block remains identifiable after display wrapping.
       C.layoutBody(inserted);
-      insertPagesWithHistory(n,[inserted],first?0:n.pages.length);
+      if(page.canvas?.continuous&&n.pages.length===1&&!page.background){
+        const before=pageState(n),draft={...n,pages:first?[inserted,page]:[page,inserted]};
+        const result=window.TTPaper.convert(draft,first?1:0,page.canvas,$('ink-canvas').getContext('2d'),uid);
+        if(result.error){toast(result.error);return false}
+        const joined=result.note.pages[0];
+        if(first)for(const rows of Object.values(result.note.lists||{}))for(const row of rows)if(row.pageId===joined.id)row.pageId=page.id;
+        joined.id=page.id;n.pages=[joined];if(n.lists)n.lists=result.note.lists;
+        addUndoEntries(historyKey(),[{bodyFlow:{before,after:pageState(n)}}]);
+      }else insertPagesWithHistory(n,[inserted],first?0:n.pages.length);
     }else{
       n.pageIndex=index;
       addUndoEntries(historyKey(),[pageSnapshot(sheetHistoryFields,page)]);
@@ -2231,14 +2251,15 @@
     p.canvas={...s,x:0,y:0};setMemoZoom(zoom,mode);
     requestAnimationFrame(()=>{$('paper').scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});});
   }
-  function refreshPaperScale(page){
+  function refreshPaperScale(page,zoomOnly=false){
     applyPaperDisplay();
-    pageFlow?.resizeAll();
-    applyCanvas(false,false);
-    if(!resizeCanvas()){
+    const reuse=zoomOnly&&displayedSheet?.page===page&&(page.canvas?.mode==='page'||page.canvas?.continuous);
+    pageFlow?.resizeAll(reuse);
+    applyCanvas(false,false,reuse?displayedSheet.g:null);
+    if(reuse||!resizeCanvas()){
       if(page.canvas?.mode==='infinite'&&!page.canvas.continuous)renderPage();
       else{
-        window.TTBody?.renderView(page,geometry(),$('search').value);
+        window.TTBody?.renderView(page,displayedSheet.g,$('search').value);
         positionPaperLayers(page);
       }
     }
@@ -2249,7 +2270,7 @@
     zoom=clip(zoom,.25,4);
     paperDisplay?.remember(n,paperViewport(),zoom,mode);
     for(const p of n.pages)p.canvas={...canvasSettings(p),zoom};
-    refreshPaperScale(page);
+    refreshPaperScale(page,true);
     if(afterPinch)requestAnimationFrame(()=>{if(current()===n&&!drawing&&!pinchControl?.active())saveView()});else saveView();
   }
   let viewportFrame=0;
@@ -2262,8 +2283,8 @@
     });
   }
   function applyTextDirection(){$('note-text').classList.toggle('vertical-writing',canvasSettings(notePage()).writing==='vertical');}
-  function applyCanvas(resize=true,layoutText=true){
-    const p=notePage();if(!p)return;if(layoutText)C.layoutBody(p);const s=canvasSettings(p),g=C.pageGeometry(p),paper=$('paper');
+  function applyCanvas(resize=true,layoutText=true,knownGeometry=null){
+    const p=notePage();if(!p)return;if(layoutText)C.layoutBody(p);const s=canvasSettings(p),g=knownGeometry||C.pageGeometry(p),paper=$('paper');
     displayedSheet={page:p,g};paper.style.aspectRatio=g.w+' / '+g.h;pageFlow?.resizeActive(g);paper.style.maxWidth='none';paper.style.width=(s.mode==='page'||s.continuous)?Math.max(40,C.viewportWidth($('editor'))*s.zoom)+'px':'100%';
     const pitch=s.pitch/210*1000*g.zoom;
     const horizontal='linear-gradient(#e3e8ec 1px, transparent 1px)',vertical='linear-gradient(90deg,#e3e8ec 1px, transparent 1px)';
@@ -2346,11 +2367,14 @@
 
     $('canvas-options').addEventListener('click',()=>{finishSheetText();const s=canvasSettings(notePage());for(const key of ['mode','orientation','writing','lines','pitch']){const input=$('canvas-'+key);input.value=String(s[key]);if(key==='pitch'&&!input.value)input.value=[...input.options].reduce((best,option)=>Math.abs(Number(option.value)-s.pitch)<Math.abs(Number(best.value)-s.pitch)?option:best).value;}preset.value=s.mode==='infinite'?(s.infiniteAxis||'infinite'):[105,148.5].includes(s.paperWidthMm)?'a6'+(s.orientation==='landscape'?'l':'p'):Math.min(s.paperWidthMm,s.paperHeightMm)===148&&Math.max(s.paperWidthMm,s.paperHeightMm)===210?'a5'+(s.orientation==='landscape'?'l':'p'):s.aspect&&!([210,297,420].includes(s.paperWidthMm))?'custom':(Math.max(s.paperWidthMm||210,s.paperHeightMm||297)>300?'a3':'a4')+(s.orientation==='landscape'?'l':'p');$('canvas-dialog').querySelector('.dialog-head h2').textContent='用紙の設定（'+(current().pageIndex+1)+'ページ目）';const body=$('canvas-dialog').querySelector('.dialog-body');body.append($('apply-canvas'));for(const paragraph of body.querySelectorAll('p'))if(paragraph.textContent.startsWith('現在のページに適用'))paragraph.textContent='選んだ範囲の用紙を変更します。新しいページにも設定を引き継ぎます。';if($('paper-change-feedback'))$('paper-change-feedback').textContent='';$('canvas-dialog').showModal();});
     $('close-canvas').addEventListener('click',()=>$('canvas-dialog').close());
-    const scope=document.createElement('select');scope.id='paper-change-scope';scope.setAttribute('aria-label','用紙変更の適用範囲');for(const [value,text] of [['all','メモ全体'],['page','このページのみ']]){const option=document.createElement('option');option.value=value;option.textContent=text;scope.append(option);}const scopeLabel=document.createElement('label');scopeLabel.className='field-label';scopeLabel.textContent='適用範囲';scopeLabel.append(scope);const paperHelp=document.createElement('p');paperHelp.textContent='自動改ページされた本文は再配置し、Ctrl＋Enterの改ページと資料ページは残します。';const paperFeedback=document.createElement('p');paperFeedback.id='paper-change-feedback';paperFeedback.setAttribute('role','status');$('canvas-dialog').querySelector('.dialog-body').append(scopeLabel,paperHelp,paperFeedback);
+    const scope=document.createElement('select');scope.id='paper-change-scope';scope.setAttribute('aria-label','用紙変更の適用範囲');for(const [value,text] of [['all','メモ全体'],['page','このページのみ']]){const option=document.createElement('option');option.value=value;option.textContent=text;scope.append(option);}const scopeLabel=document.createElement('label');scopeLabel.className='field-label';scopeLabel.textContent='適用範囲';scopeLabel.append(scope);const paperHelp=document.createElement('p');const describePaper=()=>{paperHelp.textContent=preset.value==='vertical'&&scope.value==='all'?'全ページを縦につないで1枚にします。用紙変更後は「戻す」で元に戻せます。':'このページのみを選ぶと他のページは残ります。'};preset.addEventListener('change',describePaper);scope.addEventListener('change',describePaper);$('canvas-options').addEventListener('click',()=>{scope.value='all';describePaper()});const paperFeedback=document.createElement('p');paperFeedback.id='paper-change-feedback';paperFeedback.setAttribute('role','status');$('canvas-dialog').querySelector('.dialog-body').append(scopeLabel,paperHelp,paperFeedback);
     $('apply-canvas').addEventListener('click',async()=>{
       const note=current(),page=notePage();if(!note||!page)return;const fields={};for(const key of ['mode','orientation','writing','lines','pitch'])fields[key]=$('canvas-'+key).value;fields.pitch=Number(fields.pitch);if($('default-text-size'))fields.textDefaults={size:Number($('default-text-size').value)||26,fontFamily:$('default-text-font').value,color:$('default-text-color').value};
-      const settings=window.TTPaper.preset(preset.value,canvasSettings(page),fields),result=window.TTPaper.convert(note,note.pageIndex,settings,$('ink-canvas').getContext('2d'),uid,{scope:scope.value});if(result.error){paperFeedback.textContent=result.error;return;}
-      const apply=$('apply-canvas');apply.disabled=true;paperFeedback.textContent='用紙を変更しています…';try{await commitPageDraft(note,result.note);$('canvas-dialog').close();pageFlow?.reveal();}catch(error){paperFeedback.textContent=error.message;}finally{apply.disabled=false;}
+      const settings=window.TTPaper.preset(preset.value,canvasSettings(page),fields);
+      let result;
+      try{result=window.TTPaper.convert(note,note.pageIndex,settings,$('ink-canvas').getContext('2d'),uid,{scope:scope.value})}
+      catch{paperFeedback.textContent='用紙を変更できませんでした。元のメモを保持しています。';return}if(result.error){paperFeedback.textContent=result.error;return;}
+      const apply=$('apply-canvas');apply.disabled=true;paperFeedback.textContent='用紙を変更しています…';try{await commitPageDraft(note,result.note);$('canvas-dialog').close();pageFlow?.reveal();if(note.pages.length>1&&result.note.pages.length===1&&settings.continuous)toast('縦長無限の1枚にまとめました');}catch(error){paperFeedback.textContent=error.message;}finally{apply.disabled=false;}
     });
     $('canvas-pan').addEventListener('click',()=>{clearPaperPan();panMode=!panMode;applyCanvas(false);});
     for(const [id,factor] of [['canvas-zoom-in',1.25],['canvas-zoom-out',.8]])$(id).addEventListener('click',()=>{if(drawing||panStart||pinchControl?.active())return;const p=notePage();if(!p)return;const s=canvasSettings(p),g=C.geometry(s),zoom=clip(s.zoom*factor,.25,4);if(zoom===s.zoom)return;p.canvas={...s,zoom,x:s.x+g.w/s.zoom/2-g.w/zoom/2,y:s.y+g.h/s.zoom/2-g.h/zoom/2};setMemoZoom(zoom);});
@@ -3053,7 +3077,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc36')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc37')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3161,7 +3185,7 @@
     $('pen-size').addEventListener('change',e=>{size=Number(e.target.value);if(tool in toolSizes){toolSizes[tool]=size;window.dispatchEvent(new CustomEvent('tt-writing-width',{detail:{kind:tool}}))}});bindWritingSettings();
     pageFlow=window.TTPageFlow.init({current,draw:drawStroke,removeBreak:removePageBreakAt,tapBusy:()=>!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active()),busy:()=>!!startScreen?.active()||!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active())||now()-lastInkAt<1200,finish:finishSheetText,resize:()=>{applyCanvas();renderPage();},switch:switchPage,add:addPage});
     viewState=window.TTViewState?.init({current,syncNote:n=>!pristineStarter(n),deleted:id=>notes.get(id)?.deleted===true,editor:$('editor'),surfaces:()=>pageFlow.surfaces(),scrollHost:()=>pageFlow.scrollHost(),reveal:()=>pageFlow.reveal(),hidden:()=>!!startScreen?.active(),enabled:()=> (autoSync||manualSync)&&navigator.onLine!==false&&!window.SumiOffline?.localOnly,changed:()=>updateSyncButton()});
-    pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom,'manual',true);}});
+    pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{flushFingerPan();stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom,'manual',true);}});
     window.addEventListener('blur',()=>{clearPaperPan();if(drawing)onPointerUp({pointerId:drawing.pointerId,type:'pointercancel'});resetTextGesture();});
     const canvas=$('ink-canvas');canvas.addEventListener('pointerdown',onPointerDown);canvas.addEventListener('pointermove',onPointerMove);canvas.addEventListener('pointerup',onPointerUp);canvas.addEventListener('pointercancel',onPointerUp);canvas.addEventListener('lostpointercapture',onPointerUp);
     canvas.addEventListener('touchstart',onPaperTouch,{passive:false});
@@ -3313,7 +3337,7 @@
     }});updateInputMode();
   }
   const previews=new Map();
-  async function startPreview(page,active){
+  async function startPreview(page,active,meeting=false){
     const strokes=(page.strokes||[]).slice(0,100).map(stroke=>{
       const points=stroke.points;
       if(stroke.shapeStyle||points.length<=80)return stroke;
@@ -3327,14 +3351,14 @@
     if(photo)objects.push(photo);
     const texts=(page.texts||[]).filter(t=>t.text).slice(0,6).map(t=>({...t,text:t.text.slice(0,360),runs:t.runs?.slice(0,40)}));
     const preview={...page,strokes,objects,texts};
-    const key=photo||page.background?null:JSON.stringify([page.canvas,strokes,objects,texts]);
+    const key=photo||page.background?null:JSON.stringify([meeting,page.canvas,strokes,objects,texts]);
     if(key&&previews.get(page)?.key===key)return previews.get(page).image;
     let images;
     try{if(photo||page.background)images=await M?.pageImages(preview);}catch{}
     if(!active()||(!images&&!strokes.length&&!texts.length&&!objects.some(o=>o.kind==='table')))return;
     const g=C.geometry(page.canvas),height=Math.min(g.h,g.w*.66);
     const firstY=strokes[0]?.points[0]?.[1]??objects[0]?.y??g.y;
-    const y=texts.length||page.background||firstY<g.y+height?g.y:Math.max(g.y,firstY-height*.2);
+    const y=meeting&&strokes.length&&!page.background?Math.max(g.y,Math.min(...strokes.map(s=>s.points[0]?.[1]??firstY))-height*.07):texts.length||page.background||firstY<g.y+height?g.y:Math.max(g.y,firstY-height*.2);
     const image=await C.raster(preview,{x:g.x,y,w:g.w,h:height},drawStroke,images,520);
     if(image&&active()&&!photo&&!page.background&&key.length<200000){
       previews.set(page,{key,image});
@@ -3361,9 +3385,9 @@
     const visible=id=>{const n=notes.get(id);return !!n&&!n.deleted&&n.kind!=='folder'&&!hiddenHere.has(id);};
     let previewQueue=Promise.resolve();
     startScreen=window.TTStart.init({
-      preview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
+      plannerPreview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc36');
+        const mod=await import('./planner.mjs?v=rc37');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -3779,7 +3803,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc36').then(mod=>{
+    void import('./outlook.mjs?v=rc37').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

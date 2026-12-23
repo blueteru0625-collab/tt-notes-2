@@ -1833,3 +1833,9 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 @media(max-width:340px){
  .phone-display #input-dock .input-mode-switch>:is(#input-mode-pen,#input-mode-text)>.input-mode-label{display:none!important}
 }
+
+.start-preview.meeting-preview{grid-template-rows:minmax(0,32%) minmax(0,1fr);align-content:stretch;grid-template-columns:minmax(0,1fr)}
+.start-preview.meeting-preview .meeting-summary{display:block;overflow:hidden;white-space:pre;padding:5px 8px;font-size:11px;line-height:1.35;color:#44617a;text-overflow:ellipsis;background:#f3f7fa;border-bottom:1px solid #d5e1eb}
+.meeting-sample{min-height:0;overflow:hidden}
+.meeting-sample span{display:block;padding:5px 8px;font-size:12px;line-height:1.45}
+.meeting-sample canvas{object-fit:contain;object-position:left top}

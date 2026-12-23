@@ -12,6 +12,20 @@ window.TTStart=(()=>{
  function firstPage(note){
   return note.pages.find(p=>p.strokes?.length||p.background||p.objects?.length||p.texts?.some(t=>t.text))||note.pages[0];
  }
+ function meetingPreview(note,page){
+  const text=(note.body?.trim()||page?.texts?.find(t=>t.text)?.text||'').slice(0,8192).trim();
+  if(!/^(?:■会議[：:]|会議名　)/.test(text))return null;
+  const lines=text.split(/\r?\n/),header=[lines.shift()];
+  while(lines.length&&/^(?:■(?:日時|場所|出席者)[：:]|(?:日時|場所|出席者)　)/.test(lines[0]))header.push(lines.shift());
+  let body=lines.join('\n').trim(),target=page;
+  const ink=p=>p?.strokes?.length||p?.objects?.length||p?.background;
+  if(!ink(page)&&!body){
+   const next=note.pages.find(p=>p!==page&&(ink(p)||p.texts?.some(t=>t.text?.trim())));
+   if(next){target=next;body=next.texts?.find(t=>t.text)?.text||''}
+  }
+  if(!body&&!ink(target))return null;
+  return {heading:header.slice(0,2).join('\n').slice(0,160),body:body.slice(0,360),page:target};
+ }
  function previewText(note,page){
   const type=noteKind(note),list=type==='shopping'?note.lists?.shopping:type==='todo'?note.lists?.todo:null;
   const tasks=list?.filter(row=>row.text?.trim()).slice(0,5);
@@ -99,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc36';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc37';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -209,7 +223,7 @@ window.TTStart=(()=>{
     const b=button('',()=>run(b,()=>h.planner(id)));b.classList.add('cal-view-card');b.setAttribute('aria-label',label+'を開く');
     const preview=plannerPreview(id),caption=el('strong','cal-view-caption',label+'（見本）');
     b.append(preview,caption);views.append(b);
-    h.preview?.(id,preview).then(count=>{if(typeof count==='number')caption.textContent=label+(count<0?'':' ・ '+count+'件')}).catch(()=>{});
+    h.plannerPreview?.(id,preview).then(count=>{if(typeof count==='number')caption.textContent=label+(count<0?'':' ・ '+count+'件')}).catch(()=>{});
    }
    calendarPanel.append(views,el('h3','','カレンダーメモ　'+entries.length+'件'))
    if(!entries.length)calendarPanel.append(el('p','','手帳に書き込んだ日別メモや、作成したカレンダー用紙がここに並びます。'))
@@ -240,11 +254,11 @@ window.TTStart=(()=>{
   function queuePreview(){
    if(screen.hidden||frame||working||!queue.length)return;
    frame=requestAnimationFrame(async()=>{
-    frame=0;const {page,preview,version}=queue.shift()||{};
+    frame=0;const {page,preview,version,meeting}=queue.shift()||{};
     if(screen.hidden||version!==generation||!preview?.isConnected){queuePreview();return;}
     working=true;
     try{
-     const image=await h.preview(page,()=>!screen.hidden&&version===generation&&preview.isConnected);
+     const image=await h.preview(page,()=>!screen.hidden&&version===generation&&preview.isConnected,meeting);
      if(image&&!screen.hidden&&version===generation&&preview.isConnected){
       image.setAttribute('aria-hidden','true');preview.replaceChildren(image);
      }
@@ -253,7 +267,8 @@ window.TTStart=(()=>{
    });
   }
   function card(note,device,cloud,latest){
-   const page=firstPage(note),text=previewText(note,page);
+   const first=firstPage(note),meeting=noteKind(note)==='note'?meetingPreview(note,first):null;
+   const page=meeting?.page||first,text=meeting?meeting.body:previewText(note,page);
    const visual=!!(page?.strokes?.length||page?.background||page?.objects?.length);
    const button=el('button','start-card'),name=h.title(note);
    button.type='button';button.setAttribute('aria-label',name+'を開く');
@@ -268,14 +283,19 @@ window.TTStart=(()=>{
    }
    const preview=el('div','start-preview');
    const fallback=text||(visual?'手書き・資料のプレビュー':note.attachments?.length?'添付のあるメモ':'空のメモ');
-   preview.append(el('span','',fallback));
+   let content=preview;
+   if(meeting){
+    preview.classList.add('meeting-preview');content=el('div','meeting-sample');
+    preview.append(el('span','meeting-summary',meeting.heading),content);
+   }
+   content.append(el('span','',fallback));
    const meta=el('span','start-card-meta',kindLabel(note)+'　·　'+h.date(note.updatedAt));
    const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
    button.append(badges,preview,iconContent(el('strong','start-card-title'),noteKind(note),name),footer);
    button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?'✓ 選択済':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
    if(visual){
-    const item={page,preview,version:generation};
+    const item={page,preview:content,meeting:!!meeting,version:generation};
     if(observer){
      button.previewItem=item;observer.observe(button);
     }else queue.push(item);
@@ -366,5 +386,5 @@ window.TTStart=(()=>{
   badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
- return {latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
+ return {meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
 })();

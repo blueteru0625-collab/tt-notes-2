@@ -25,11 +25,52 @@ window.TTPaper=(()=>{
   for(const kind of ['todo','shopping'])for(const item of lists?.[kind]||[])if(item.pageId===root.id){const j=band(item.sheetY);item.pageId=pages[j].id;item.sheetY-=starts[j];}
   if(root.background)pages[0].background=root.background;return {pages};
  }
+ // Join converted pages by their occupied height, not by the blank writing reserve.
+ function joinVertical(note,ctx){
+  const pages=note.pages,root=pages[0],pitch=root.canvas.pitch/210*1000;
+  const recognized=pages.filter(p=>p.ocr?.text||p.handwriting?.text||Object.values(p.handwritingResults||{}).some(r=>r?.text));
+  if(pages.some(p=>p.background)||recognized.length>1)
+   return {error:'背景資料または文字認識結果があるため、一枚に結合できません。元のメモを保持しています。'};
+  if(recognized.length===1){
+   const source=recognized[0];
+   for(const field of ['ocr','handwriting','handwritingResults'])if(source[field])root[field]=source[field];
+  }
+  const offsets=new Map(),parts=[];let y=0,rows=0;
+  const items=Object.values(note.lists||{}).flat();
+  for(const p of pages){
+   const t=C.bodyText(p),free=p.texts.filter(x=>x.id!==C.bodyId);
+   const extent=C.bounds({...p,texts:free});
+   const start=y;
+   offsets.set(p.id,start);
+   if(t?.text){
+    const pad=Math.max(0,Math.round(start/pitch)-rows);
+    if(pad>500000)return {error:'結合後の行数が多すぎます。元のメモを保持しています。'};
+    if(pad)parts.push({...t,text:'\n'.repeat(pad),runs:[]});
+    parts.push(t);
+    rows=Math.round(start/pitch)+Math.max(0,C.richLayout(ctx,t).length-1);
+   }
+   if(p!==root){
+    for(const stroke of p.strokes){for(const pt of stroke.points)pt[1]+=start;root.strokes.push(stroke)}
+    for(const obj of p.objects){obj.y+=start;root.objects.push(obj)}
+    for(const text of free){text.y+=start;root.texts.push(text)}
+   }
+   let bottom=Math.max(extent.bottom,bodyHeight(ctx,t));
+   for(const item of items)if(item.pageId===p.id)bottom=Math.max(bottom,(Number(item.sheetY)||0)+pitch);
+   if(bottom>0)y+=pitch*(Math.ceil(bottom/pitch)+1);
+  }
+  if(parts.length){
+   const body=F.concat(parts);body.flowTail=false;body.pageBreakBefore='hard';
+   if(body.text.length>500000||body.runs.length>10000)return {error:'結合後の本文が上限を超えるため、元のメモを保持しています。'};
+   root.texts=[body,...root.texts.filter(t=>t.id!==C.bodyId)];C.layoutBody(root);
+  }
+  for(const item of items)if(offsets.has(item.pageId)){item.sheetY=(Number(item.sheetY)||0)+offsets.get(item.pageId);item.pageId=root.id}
+  note.pages=[root];note.pageIndex=0;
+ }
  function convert(note,index,settings,ctx,uid,{scope='all'}={}){
   const next=clone(note),target=C.settings(settings),output=[],original=note.pages,activeId=original[index]?.id;let activeRoot='';
   for(let i=0;i<original.length;){
    if(scope!=='all'&&i!==index){output.push(clone(original[i++]));continue;}
-   let last=i;if(scope==='all')while(last+1<original.length&&F.linked(original[last],original[last+1]))last++;
+   let last=i;if(scope==='all'&&!target.continuous)while(last+1<original.length&&F.linked(original[last],original[last+1]))last++;
    // Imported document pages retain their individual backgrounds and recognition.
    const group=original.slice(i,last+1),count=field=>group.reduce((n,p)=>n+(p[field]?.length||0),0),overCapacity=count('objects')>60||count('strokes')>20000||count('texts')>1000||group.reduce((n,p)=>n+(C.bodyText(p)?.text.length||0),0)>500000||group.reduce((n,p)=>n+(C.bodyText(p)?.runs?.length||0),0)>10000,separate=overCapacity||group.some(p=>p.background||p.ocr?.text||p.handwriting?.text||Object.values(p.handwritingResults||{}).some(result=>result?.text));
    const sections=separate?group.map(p=>[p]):[group];
@@ -38,7 +79,7 @@ window.TTPaper=(()=>{
     if(merged){root.texts.push({...merged,flowId:scope==='all'?(merged.flowId||root.id):uid(),pageBreakBefore:'hard',flowTail:false});C.layoutBody(root);}
     let prefix=[];for(const page of source){
      const t=C.bodyText(page),old=C.settings(page.canvas),a=C.geometry(old),b=C.geometry(root.canvas),ratio=old.mode==='page'&&target.mode==='page'?Math.min(b.w/a.w,b.h/a.h):b.w/a.w;
-     const normalized=C.bodyText(root),prior=prefix.length?{...F.concat(prefix),width:normalized.width,size:normalized.size,lineHeight:normalized.lineHeight}:null;if(prior)prior.flowTail=prior.text.endsWith('\n');const tasks=Object.values(note.lists||{}).some(items=>items.some(item=>item.pageId===page.id)),minimum=note.listView==='shopping'?0:80,oldGrid=window.TTLists?.paperRow(minimum,old.pitch,minimum),newGrid=window.TTLists?.paperRow(minimum,root.canvas.pitch,minimum),lineScale=tasks?newGrid.height/oldGrid.height:normalized&&t?C.lineHeight(normalized)/C.lineHeight(t):ratio,dy=bodyHeight(ctx,prior)+(tasks?newGrid.top-oldGrid.top*lineScale:0);
+     const normalized=C.bodyText(root),prior=prefix.length?{...F.concat(prefix),width:normalized.width,size:normalized.size,lineHeight:normalized.lineHeight}:null;if(prior)prior.flowTail=prior.text.endsWith('\n');const tasks=Object.values(note.lists||{}).some(items=>items.some(item=>item.pageId===page.id)),minimum=note.listView==='shopping'?0:80,oldGrid=window.TTLists?.paperRow(minimum,old.pitch,minimum),newGrid=window.TTLists?.paperRow(minimum,root.canvas.pitch,minimum),lineScale=target.continuous&&old.pitch===target.pitch&&ratio===1?1:tasks&&newGrid&&oldGrid?newGrid.height/oldGrid.height:normalized&&t?C.lineHeight(normalized)/C.lineHeight(t):ratio,dy=bodyHeight(ctx,prior)+(tasks&&newGrid&&oldGrid?newGrid.top-oldGrid.top*lineScale:0);
      const transformY=y=>(Number(y)||0)*lineScale+dy;
      for(const stroke of page.strokes||[])root.strokes.push({...clone(stroke),size:(stroke.size||3)*Math.min(ratio,lineScale),points:stroke.points.map(p=>[p[0]*ratio,transformY(p[1]),...p.slice(2)])});
      for(const text of page.texts||[])if(text.id!==C.bodyId)root.texts.push({...clone(text),x:text.x*ratio,y:transformY(text.y),width:text.width*ratio});
@@ -58,6 +99,9 @@ window.TTPaper=(()=>{
    }i=last+1;
   }
   next.pages=output;if(next.pages.length>300)return {error:'300ページを超えるため用紙を変更できません。元のメモを保持しています'};
+  if(scope==='all'&&target.continuous&&output.length>1){
+   const issue=joinVertical(next,ctx);if(issue)return issue;
+  }
   if(target.mode==='page'){const moved=window.TTLists?.migrateOverflow(next,()=>uid());if(moved?.error)return moved;}
   if(next.pages.some(p=>(p.objects?.length||0)>60||(p.strokes?.length||0)>20000||(p.texts?.length||0)>1000))return {error:'1ページの図・手書き・文字枠の上限を超えるため用紙を変更できません。元のメモを保持しています'};
   next.pageIndex=Math.max(0,next.pages.findIndex(p=>p.id===(activeRoot||activeId)));return {note:next};
