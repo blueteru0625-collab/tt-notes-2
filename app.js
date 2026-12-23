@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc35'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc36'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc35')
+      const mod=await import('./outlook.mjs?v=rc36')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc35')
+      const {openPlanner}=await import('./planner.mjs?v=rc36')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc35')
+      const {openCalendar}=await import('./calendar.mjs?v=rc36')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -454,14 +454,23 @@
   function openSidebar(){document.body.classList.remove('sidebar-collapsed');renderList();$('sidebar').classList.add('open');$('sidebar-shade').classList.add('show');}
   function closeSidebar(){document.body.classList.add('sidebar-collapsed');$('sidebar').classList.remove('open');$('sidebar-shade').classList.remove('show');}
 
-  function resizeCanvas(){
+  let displayedSheet=null;
+  function resizeCanvas(previousHeight=0){
     if(drawing||panStart||pinchControl?.active())return;
     const c=$('ink-canvas'),rect=c.getBoundingClientRect();if(!rect.width||!rect.height)return;
     // Paper pixels follow document geometry, not toolbar width or CSS zoom.
     // This keeps a dense memo's ink raster reusable across view-only changes.
     const g=geometry(),ratio=Math.min(2,4096/g.w,4096/g.h,Math.sqrt(4000000/(g.w*g.h)));
     const w=Math.max(1,Math.round(g.w*ratio)),h=Math.max(1,Math.round(g.h*ratio));
-    if(c.width!==w||c.height!==h){c.width=w;c.height=h;inkHasComplete=false;renderPage();return true;}return false;
+    if(c.width===w&&c.height===h)return false;
+    // Preserve the existing pixels at the same paper coordinates during extension.
+    const retain=typeof previousHeight==='number'&&previousHeight>0&&previousHeight<g.h&&inkHasComplete&&inkPresentedPage===notePage()?.id;
+    if(retain){
+      inkFrame.width=c.width;inkFrame.height=c.height;inkFrame.getContext('2d').drawImage(c,0,0);
+    }
+    c.width=w;c.height=h;inkHasComplete=retain;
+    if(retain)c.getContext('2d').drawImage(inkFrame,0,0,w,h*previousHeight/g.h);
+    renderPage();return true;
   }
   const compactPoint=p=>[Math.round(p[0]*10)/10,Math.round(p[1]*10)/10,Math.round(p[2]*100)/100];
   function getCanvasCoords(e){const rect=inkRect||$('ink-canvas').getBoundingClientRect(),g=inkGeometry||geometry();return [(e.clientX-rect.left)/rect.width*g.w/g.zoom+g.x,(e.clientY-rect.top)/rect.height*g.h/g.zoom+g.y,e.pressure>0?clip(e.pressure,.15,1):.5];}
@@ -469,7 +478,20 @@
   const pencilPatterns=new Map();
   function pencilPattern(ctx,color){if(pencilPatterns.has(color))return pencilPatterns.get(color);if(!document.createElement||!ctx.createPattern)return null;const tile=document.createElement('canvas');tile.width=tile.height=64;const tc=tile.getContext('2d');if(!tc?.createImageData)return null;const data=tc.createImageData(64,64),rgb=/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)):[23,23,23];let seed=71633;for(let i=0;i<4096;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed/4294967296;data.data.set([rgb[0],rgb[1],rgb[2],n<.18?0:Math.round(110+140*Math.pow((n-.18)/.82,.65))],i*4);}tc.putImageData(data,0,0);const pattern=ctx.createPattern(tile,'repeat');if(pattern){if(pattern.setTransform&&typeof DOMMatrix!=='undefined')pattern.setTransform(new DOMMatrix().scale(.85));if(pencilPatterns.size>=24)pencilPatterns.delete(pencilPatterns.keys().next().value);pencilPatterns.set(color,pattern);}return pattern;}
   function drawPencil(ctx,s){const pts=s.points,texture=pencilPattern(ctx,s.color);ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash([]);const segment=(a,b)=>{const pressure=clip((a[2]+b[2])/2,.1,1),width=s.size*(.72+.38*pressure);for(let layer=0;layer<2;layer++){ctx.strokeStyle=ctx.fillStyle=layer?(texture||s.color):s.color;ctx.lineCap=layer?'butt':'round';ctx.globalAlpha=layer?(texture ? .78+.20*pressure : .40+.22*pressure):.13+.20*pressure;ctx.lineWidth=Math.max(.35,width*(layer?1:.62));ctx.beginPath();if(a===b){ctx.arc(a[0],a[1],Math.max(.3,ctx.lineWidth/2),0,Math.PI*2);ctx.fill();}else{ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}}};if(pts.length===1)segment(pts[0],pts[0]);else for(let i=1;i<pts.length;i++)segment(pts[i-1],pts[i]);ctx.restore();}
-  function drawStroke(ctx,s){if(!s?.points?.length)return;if(s.shapeStyle&&C.drawStyledShape(ctx,s))return;if(s.tool==='pencil'){drawPencil(ctx,s);return;}const pts=s.points;ctx.save();ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.globalAlpha=s.tool==='marker'?.38:1;ctx.lineCap='round';ctx.lineJoin='round';let width=s.size*(s.tool==='marker'?5.5:1);if(pts.length===1){ctx.beginPath();ctx.arc(pts[0][0],pts[0][1],Math.max(1,width*(.65+pts[0][2]*.55)/2),0,Math.PI*2);ctx.fill();}else{for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];ctx.lineWidth=width*(s.tool==='marker'?1:(.64+((a[2]+b[2])/2)*.55));ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}}ctx.restore();}
+  function drawStroke(ctx,s){if(!s?.points?.length)return;if(s.shapeStyle&&C.drawStyledShape(ctx,s))return;if(s.tool==='pencil'){drawPencil(ctx,s);return;}const pts=s.points;ctx.save();ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.globalAlpha=s.tool==='marker'?.38:1;ctx.lineCap='round';ctx.lineJoin='round';let width=s.size*(s.tool==='marker'?5.5:1);if(pts.length===1){ctx.beginPath();ctx.arc(pts[0][0],pts[0][1],Math.max(1,width*(.65+pts[0][2]*.55)/2),0,Math.PI*2);ctx.fill();}else if(s.tool==='pen'&&!s.shapeStyle){
+      // Batch contiguous segments of equal pressure without dropping input samples.
+      let pressure=-1;
+      for(let i=1;i<pts.length;i++){
+        const a=pts[i-1],b=pts[i],next=a[2]+b[2];
+        if(i===1||pressure!==next){
+          if(i>1)ctx.stroke();
+          pressure=next;ctx.lineWidth=width*(.64+next*.275);
+          ctx.beginPath();ctx.moveTo(a[0],a[1]);
+        }
+        ctx.lineTo(b[0],b[1]);
+      }
+      ctx.stroke();
+    }else{for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];ctx.lineWidth=width*(s.tool==='marker'?1:(.64+((a[2]+b[2])/2)*.55));ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}}ctx.restore();}
   // Keep up to six ink rasters within a 12-megapixel budget. Zoom changes CSS size, not the bitmap resolution.
   const inkRasters=new Map();let inkWarmFrame=0,inkFrame=null,inkPresentedPage=null,inkHasComplete=false;
   function scheduleInkWarm(){if(inkWarmFrame)return;inkWarmFrame=requestAnimationFrame(()=>{inkWarmFrame=0;if(drawing||panStart||pinchControl?.active()){inkWarmFrame=setTimeout(()=>{inkWarmFrame=0;scheduleInkWarm();},100);return;}renderPage(true);});}
@@ -583,10 +605,19 @@
     return ()=>addUndoEntries(key,[snapshot]);
   }
   function beforeInkChange(){const key=historyKey();if(key)addUndoEntries(key,[notePage().strokes.slice()]);}
+  function extendWritingSpace(page,stroke){
+    if(!page.canvas?.continuous||displayedSheet?.page!==page)return;
+    const old=displayedSheet.g.h,b=strokeBounds(stroke);
+    if(b.y+b.h+4*canvasSettings(page).pitch/210*1000<old)return;
+    if(C.pageGeometry(page).h<=old)return;
+    applyCanvas(false,false);
+    if(!resizeCanvas(old))renderPage();
+  }
   function appendInk(stroke){
     const page=notePage(),index=page.strokes.length;
     page.strokes.push(stroke);
     addUndoEntries(historyKey(),[{inkAppend:{stroke,index}}]);
+    extendWritingSpace(page,stroke);
   }
   function beforeContentChange(fields){if(sheetEditing)finishSheetText(true);captureContentChange(fields)?.();}
   function listDeletionSnapshot(){const n=current(),pages=deepCopy(n.pages);return {lists:deepCopy(n.lists),fullPages:pages,pageIndex:n.pageIndex,pageOrder:pages.map(p=>p.id),pages:pages.map(p=>({id:p.id,listPageBreakBefore:p.listPageBreakBefore,listGapBefore:p.listGapBefore,strokes:p.strokes||[],texts:p.texts||[],objects:p.objects||[]}))};}
@@ -915,7 +946,8 @@
     if(!page)return;activePointerType=e.pointerType;e.preventDefault();lastInkAt=now();clearTimeout(ocrIdleTimer);
     // Abort background sync before it can replace a page being written.
     syncAbort?.abort();if(ocrBusy)$('ocr-cancel').click();
-    inkRect=$('ink-canvas').getBoundingClientRect();inkGeometry=geometry();
+    inkRect=$('ink-canvas').getBoundingClientRect();
+    inkGeometry=displayedSheet?.page===page&&page.canvas?.continuous?displayedSheet.g:geometry();
     try{$('ink-canvas').setPointerCapture(e.pointerId)}catch{}
     const p=getCanvasCoords(e);
     if(tool==='lasso'){drawing={pointerId:e.pointerId,lasso:true,points:[p]};showLasso();return;}
@@ -1010,7 +1042,7 @@
       scheduleSave(current(),330);queueOCR();
       if(d.eraser&&d.layered)renderPage();
     }
-    updateUndoUI();
+    if(d.eraser)updateUndoUI();
   }
   function cancelObjectInsertion(e){if(e.key!=='Escape'||imeActive(e)||(!textBoxDraw&&!shapeTools.includes(tool)))return;e.preventDefault();setTool('body');renderPage();}
   function setTool(next){clearPaperPan();if(todoInput&&shapeTools.includes(next))setTab('ink',false);textBoxDraw=false;stopScrollMomentum();hideEraserCursor();if(contentClipboard?.active())contentClipboard.close();if(drawing)onPointerUp({pointerId:drawing.pointerId,type:'pointercancel'});if($('text-focused-mode')?.checked&&['pen','pencil','marker','eraser','range','lasso'].includes(next))next='body';$('shape-help').hidden=!shapeTools.includes(next);$('shape-tools')?.classList.toggle('active',shapeTools.includes(next));finishSheetText();if(tool in toolSizes)toolSizes[tool]=size;tool=next;globalThis.TTStylus?.observeTool(next);size=toolSizes[next]||toolSizes.pen;$('pen-size').value=String(size);if(['pen','pencil','marker'].includes(next))paletteKind=next;inkColor=penPalettes[paletteKind][paletteSlots[paletteKind]];if(next==='pencil')pencilPattern($('ink-canvas').getContext('2d',{alpha:true,desynchronized:!/Android/i.test(navigator.userAgent)}),inkColor);renderPalette();$('sheet-text-help').hidden=next!=='text';if(next==='range'||next==='lasso'||shapeTools.includes(next)){panMode=false;applyCanvas(false);} $('erase-help').hidden=!['range','lasso'].includes(next);$('erase-help').textContent=(next==='lasso'?'ペンで自由に囲み、離すと囲みを閉じて内側の手書きを消します。':'ペンで対角線にドラッグすると、四角の中の手書きを消します。')+'資料画像・入力テキストは消えません。「元に戻す」で復元できます。';$('pen-tools')?.classList.toggle('active',['pen','pencil','marker'].includes(next));$('erase-tools')?.classList.toggle('active',['eraser','range','lasso'].includes(next));if(['pen','pencil','marker'].includes(next)){$('pen-tools').querySelector('.tool-label').textContent={pen:'ペン',pencil:'鉛筆',marker:'蛍光ペン'}[next];$('pen-tools').querySelector('summary').dataset.toolChoice=next;}if(shapeTools.includes(next)){$('shape-tools').querySelector('summary').dataset.toolChoice=next;$('shape-tools').querySelector('summary').title='図形：'+C.shapeLabels[next]+'（▼で種類を選択）';}if(['eraser','range','lasso'].includes(next)){$('erase-tools').querySelector('.tool-label').textContent={eraser:'消しゴム',range:'範囲消し（四角）',lasso:'範囲消し（自由）'}[next];$('erase-tools').querySelector('summary').dataset.toolChoice=next;}['pen','pencil','marker','eraser','range','lasso','text','body',...shapeTools].forEach(t=>$('tool-'+t).classList.toggle('selected',t===tool));updateInputMode();}
@@ -2204,20 +2236,21 @@
     pageFlow?.resizeAll();
     applyCanvas(false,false);
     if(!resizeCanvas()){
-      if(canvasSettings(page).mode==='infinite')renderPage();
+      if(page.canvas?.mode==='infinite'&&!page.canvas.continuous)renderPage();
       else{
         window.TTBody?.renderView(page,geometry(),$('search').value);
         positionPaperLayers(page);
       }
     }
   }
-  function setMemoZoom(zoom,mode='manual'){
+  function setMemoZoom(zoom,mode='manual',afterPinch=false){
     const n=current(),page=notePage();
     if(!n||!page||drawing||panStart)return;
+    zoom=clip(zoom,.25,4);
     paperDisplay?.remember(n,paperViewport(),zoom,mode);
     for(const p of n.pages)p.canvas={...canvasSettings(p),zoom};
     refreshPaperScale(page);
-    saveView();
+    if(afterPinch)requestAnimationFrame(()=>{if(current()===n&&!drawing&&!pinchControl?.active())saveView()});else saveView();
   }
   let viewportFrame=0;
   function resizeForViewport(){
@@ -2231,11 +2264,11 @@
   function applyTextDirection(){$('note-text').classList.toggle('vertical-writing',canvasSettings(notePage()).writing==='vertical');}
   function applyCanvas(resize=true,layoutText=true){
     const p=notePage();if(!p)return;if(layoutText)C.layoutBody(p);const s=canvasSettings(p),g=C.pageGeometry(p),paper=$('paper');
-    paper.style.aspectRatio=g.w+' / '+g.h;pageFlow?.resizeActive();paper.style.maxWidth='none';paper.style.width=(s.mode==='page'||s.continuous)?Math.max(40,C.viewportWidth($('editor'))*s.zoom)+'px':'100%';
+    displayedSheet={page:p,g};paper.style.aspectRatio=g.w+' / '+g.h;pageFlow?.resizeActive(g);paper.style.maxWidth='none';paper.style.width=(s.mode==='page'||s.continuous)?Math.max(40,C.viewportWidth($('editor'))*s.zoom)+'px':'100%';
     const pitch=s.pitch/210*1000*g.zoom;
     const horizontal='linear-gradient(#e3e8ec 1px, transparent 1px)',vertical='linear-gradient(90deg,#e3e8ec 1px, transparent 1px)';
     paper.style.backgroundImage='none';let ruling=paper.querySelector('.paper-ruling');if(!ruling){ruling=document.createElement('div');ruling.className='paper-ruling';ruling.setAttribute('aria-hidden','true');paper.prepend(ruling);}
-    const gridScale=paper.clientWidth/g.w,area=C.writingArea(p);ruling.style.height=s.mode==='page'?(area.bottom/g.h*100)+'%':'100%';
+    const gridScale=paper.clientWidth/g.w,area=s.mode==='page'?C.writingArea(p):null;ruling.style.height=s.mode==='page'?(area.bottom/g.h*100)+'%':'100%';
     ruling.style.backgroundImage=s.lines==='none'?'none':s.lines==='grid'?horizontal+','+vertical:s.lines==='vertical'?vertical:horizontal;
     ruling.style.backgroundSize=(pitch*gridScale)+'px '+(pitch*gridScale)+'px';
     ruling.style.backgroundPosition=(-g.x*g.zoom*gridScale)+'px '+(-g.y*g.zoom*gridScale)+'px';
@@ -3020,7 +3053,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc35')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc36')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3128,7 +3161,7 @@
     $('pen-size').addEventListener('change',e=>{size=Number(e.target.value);if(tool in toolSizes){toolSizes[tool]=size;window.dispatchEvent(new CustomEvent('tt-writing-width',{detail:{kind:tool}}))}});bindWritingSettings();
     pageFlow=window.TTPageFlow.init({current,draw:drawStroke,removeBreak:removePageBreakAt,tapBusy:()=>!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active()),busy:()=>!!startScreen?.active()||!!drawing||!!panStart||!!pinchControl?.active()||!!contentClipboard?.busy()||!!(window.TTRowEdit?.active()||window.TTTextSelection?.active())||now()-lastInkAt<1200,finish:finishSheetText,resize:()=>{applyCanvas();renderPage();},switch:switchPage,add:addPage});
     viewState=window.TTViewState?.init({current,syncNote:n=>!pristineStarter(n),deleted:id=>notes.get(id)?.deleted===true,editor:$('editor'),surfaces:()=>pageFlow.surfaces(),scrollHost:()=>pageFlow.scrollHost(),reveal:()=>pageFlow.reveal(),hidden:()=>!!startScreen?.active(),enabled:()=> (autoSync||manualSync)&&navigator.onLine!==false&&!window.SumiOffline?.localOnly,changed:()=>updateSyncButton()});
-    pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom);}});
+    pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom,'manual',true);}});
     window.addEventListener('blur',()=>{clearPaperPan();if(drawing)onPointerUp({pointerId:drawing.pointerId,type:'pointercancel'});resetTextGesture();});
     const canvas=$('ink-canvas');canvas.addEventListener('pointerdown',onPointerDown);canvas.addEventListener('pointermove',onPointerMove);canvas.addEventListener('pointerup',onPointerUp);canvas.addEventListener('pointercancel',onPointerUp);canvas.addEventListener('lostpointercapture',onPointerUp);
     canvas.addEventListener('touchstart',onPaperTouch,{passive:false});
@@ -3330,7 +3363,7 @@
     startScreen=window.TTStart.init({
       preview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc35');
+        const mod=await import('./planner.mjs?v=rc36');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -3746,7 +3779,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc35').then(mod=>{
+    void import('./outlook.mjs?v=rc36').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

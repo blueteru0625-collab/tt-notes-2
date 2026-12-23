@@ -1811,3 +1811,25 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .start-badge.recent-todo{background:#ffe8da;color:#893e20}
 .start-badge.recent-shopping{background:#f4e6f3;color:#783878}
 .note-switch-row .category-recent{align-self:center}
+
+/* Keep compact Japanese labels centered, including generated short captions. */
+#input-dock :is(#pen-tools,#erase-tools)>summary.tt-split>.tool-label,
+#input-dock .input-mode-switch>:is(#input-mode-pen,#input-mode-text)>.input-mode-label{
+ display:inline-flex!important;align-items:center!important;justify-content:center;
+ line-height:1.2!important;align-self:stretch;height:auto!important;box-sizing:border-box;
+ margin-block:0!important;padding-block:0!important;vertical-align:middle
+}
+#input-dock .input-mode-switch>:is(#input-mode-pen,#input-mode-text):not([hidden]){
+ display:inline-flex!important;align-items:center!important;justify-content:center;
+ padding-block:0!important;box-sizing:border-box
+}
+#input-dock .input-mode-switch>.list-mode-menu,
+#input-dock .input-mode-switch>#content-object-tools,
+#input-dock .input-mode-switch>#input-mode-text{position:relative}
+#input-dock .input-mode-switch>:is(#input-mode-text,.list-mode-menu,#content-object-tools)::before{
+ content:"";position:absolute;left:-1.5px;top:22%;height:56%;width:1px;
+ pointer-events:none;background:rgba(49,80,108,.28);border-radius:1px
+}
+@media(max-width:340px){
+ .phone-display #input-dock .input-mode-switch>:is(#input-mode-pen,#input-mode-text)>.input-mode-label{display:none!important}
+}

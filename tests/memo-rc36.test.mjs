@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+globalThis.window=globalThis;
+for(const file of ['canvas','body-flow','paper-settings'])await import('../'+file+'.js');
+const C=SumiCanvas,read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const page={id:'a',canvas:TTPaper.preset('a4p',{}),texts:[],objects:[],strokes:[{id:'s',size:3,tool:'pen',points:[[10,80,.2],[20,1200,.7]]}]};
+const original=structuredClone(page),target=TTPaper.preset('vertical',page.canvas);
+const result=TTPaper.convert({pages:[page],pageIndex:0},0,target,{},()=>1,{scope:'all'});
+const sheet=result.note.pages[0];
+assert.deepEqual(page,original);assert.deepEqual(sheet.strokes,page.strokes);assert(sheet.canvas.continuous);
+let height=C.pageGeometry(sheet).h;assert(height>C.pageGeometry(page).h);
+for(let i=0;i<5;i++){
+ sheet.strokes.push({id:'more'+i,tool:'pen',size:3,points:[[8,height-30,.5]]});
+ const next=C.pageGeometry(sheet).h;assert(next>height);height=next;
+}
+const app=read('app.js'),draw=Function('return '+app.slice(app.indexOf('function drawStroke('),app.indexOf('function drawStroke(')+app.slice(app.indexOf('function drawStroke(')).indexOf('ctx.restore();}')+15))();
+let calls=0,segments=0;
+const ctx={save(){},restore(){},moveTo(){},beginPath(){},lineTo(){segments++},stroke(){calls++}};
+draw(ctx,{tool:'pen',size:4,points:Array.from({length:201},(_,i)=>[i,i,.5])});
+assert.equal(calls,1);assert.equal(segments,200);
+const listeners={},editor={scrollLeft:0,scrollTop:0,addEventListener(k,f){listeners[k]=f}};
+const paper={style:{},getBoundingClientRect:()=>({left:0,top:0,width:300,height:5000})};
+let zoom=1;
+const anchor={getBoundingClientRect:()=>({left:0,top:100,width:300*zoom,height:400*zoom})};
+globalThis.document={getElementById:id=>id==='editor'?editor:paper,addEventListener(){}};
+const src=read('editing.js');
+Function(src.slice(src.indexOf('window.TTPinch='),src.indexOf('window.TTPageFlow=')))();
+const pinch=TTPinch.init({penDown:()=>false,cancel(){},zoom:()=>zoom,apply:v=>zoom=v});
+const event=xs=>({target:{closest:()=>anchor},touches:xs.map(clientX=>({clientX,clientY:200})),preventDefault(){},stopImmediatePropagation(){}});
+listeners.touchstart(event([100,200]));listeners.touchmove(event([50,250]));listeners.touchend(event([]));
+assert.equal(zoom,2);assert.equal(editor.scrollTop,100);assert.equal(editor.scrollLeft,150);assert(!pinch.active());
+console.log('PASS: A4 ink retained, five extensions, 200 segments, pinch anchored to touched sheet');

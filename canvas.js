@@ -61,7 +61,9 @@ window.SumiCanvas=(()=>{
   }
   function pageGeometry(p){
     const g=geometry(p?.canvas),settingsValue=settings(p?.canvas);
-    if(p&&settingsValue.continuous){const pitch=settingsValue.pitch/210*1000,t=bodyText(p),other=bounds({...p,texts:(p.texts||[]).filter(text=>text.id!==bodyId)}),bottom=Math.max(t?t.y+measuredBodyHeight(t):0,other.bottom||0);g.x=g.y=0;g.zoom=1;g.h=Math.max(g.h,Math.ceil((bottom+pitch*2)/pitch)*pitch);return g;}
+    if(p&&settingsValue.continuous){const pitch=settingsValue.pitch/210*1000,t=bodyText(p),other=bounds({...p,texts:(p.texts||[]).filter(text=>text.id!==bodyId)}),bottom=Math.max(t?t.y+measuredBodyHeight(t):0,other.bottom||0);g.x=g.y=0;g.zoom=1;// Reserve a half sheet immediately and extend in bands, never per point.
+      const band=Math.max(pitch*8,Math.ceil(g.h/2/pitch)*pitch);
+      g.h=band*Math.max(3,Math.ceil((bottom+pitch*4)/band));return g;}
     if(p&&g.zoom===1&&settings(p.canvas).mode==='page'){
       const t=bodyText(p),extent=p.texts?.find(t=>t.id==='tt-todo-extent');
       const textBottom=t?t.y+measuredBodyHeight(t):0;let bottom=Math.max(t?.flowId?Math.min(g.h,textBottom):textBottom,extent?extent.y:0);
