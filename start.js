@@ -113,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc40';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc41';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
