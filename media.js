@@ -268,6 +268,7 @@ window.SumiMedia=(()=>{
    label.append(fit);placement.parentElement.after(label);
   }
   const asObjects=job.mode==='objects';
+  placementControls(job,placement);
   fit.value='source';placement.parentElement.hidden=fit.parentElement.hidden=asObjects;
   confirm.textContent=asObjects?'配置確定':'取り込み確定';confirm.disabled=true;
   $('document-title').textContent=asObjects?'写真・PDFを貼付':'背景に資料を読み込む';
@@ -292,7 +293,7 @@ window.SumiMedia=(()=>{
    if(pendingDocument!==job||!dialog.open)return;
    preview=pages;job.ready=true;
    placement.querySelector('[value="current"]').disabled=preview.length!==1||!job.page||!!job.page.background;
-   const syncSelection=()=>{const count=$('document-preview').querySelectorAll('input[type=checkbox]:checked').length;placement.querySelector('[value=\"current\"]').disabled=count!==1||!job.page||!!job.page.background;if(!count||placement.querySelector('[value=\"current\"]').disabled&&placement.value==='current')placement.value='pages';confirm.disabled=!count;};
+   const syncSelection=()=>{const count=$('document-preview').querySelectorAll('input[type=checkbox]:checked').length;placement.querySelector('[value=\"current\"]').disabled=count!==1||!job.page||!!job.page.background;if(!count||placement.querySelector('[value=\"current\"]').disabled&&placement.value==='current')placement.value='pages';if(asObjects)$('object-arrangement').hidden=count<2;confirm.disabled=!count;};
    for(const [i,page] of preview.entries()){
     const title=(sources.length>1?page.file.name+' · ':'')+page.number+'ページ';
     const im=document.createElement('img');im.src=previewURL(page.blob);im.alt=title+'の取り込みプレビュー';
@@ -309,6 +310,60 @@ window.SumiMedia=(()=>{
    confirm.disabled=false;
   }catch(e){if(pendingDocument===job&&dialog.open)progress.textContent=e.message;}
  }
+ function arrangeDocuments(note,items,columns,start,percent=0){
+  const draft=structuredClone(note),index=draft.pageIndex||0,root=draft.pages[index];
+  const settings=SumiCanvas.settings(root.canvas),g=SumiCanvas.geometry(settings);
+  const infinite=settings.mode==='infinite'&&settings.infiniteAxis!=='horizontal';
+  const gap=12,width=(g.w-(columns-1)*gap)/columns;
+  const added=[],ids=[];
+  let target=root,y=g.y,first=-1;
+  function nextSheet(){
+   if(draft.pages.length+added.length>=300)throw Error('1メモは300ページまでです。選択枚数を減らしてください。');
+   target={id:uid(),canvas:{...settings,x:0,y:0,zoom:1},objects:[],texts:[],strokes:[]};
+   added.push(target);y=0;
+  }
+  if(start==='next')nextSheet();
+  else if(start==='offset')y+=SumiCanvas.pageGeometry(root).h*percent/100;
+  else if(start==='after'){
+   const bottom=SumiCanvas.bounds({...root,strokes:root.strokes||[]}).bottom;
+   if(bottom>0)y=Math.max(y,bottom+gap);
+  }
+  for(let i=0;i<items.length;i+=columns){
+   const row=items.slice(i,i+columns).map(p=>{
+    if(!(p.width>0&&p.height>0))throw Error('資料のサイズを取得できません。');
+    const scale=Math.min(width/p.width,infinite?Infinity:g.h/p.height);
+    return {w:p.width*scale,h:p.height*scale,asset:p.asset,sourceAsset:p.sourceAsset||null};
+   });
+   const height=Math.max(...row.map(o=>o.h));
+   if((!infinite&&y+height>g.h+.001)||(target.objects?.length||0)+row.length>60)nextSheet();
+   if(first<0)first=index+added.length;
+   target.objects||=[];
+   row.forEach((o,col)=>{
+    const id=uid();
+    if(first===index+added.length)ids.push(id);
+    target.objects.push({...o,id,x:(target===root?g.x:0)+col*(width+gap)+(width-o.w)/2,y});
+   });
+   y+=height+gap;
+  }
+  draft.pages.splice(index+1,0,...added);draft.pageIndex=first;
+  return {draft,ids};
+ }
+ function placementControls(job,placement){
+  $('object-arrangement')?.remove();
+  if(job.mode!=='objects')return;
+  const box=document.createElement('div');box.id='object-arrangement';box.hidden=true;
+  box.innerHTML='<div style="display:flex;gap:10px;flex-wrap:wrap"><label class="field-label">並べ方<select id="layout-columns"><option value="1">1列・横幅いっぱい</option><option value="2">2列・左から右へ</option><option value="0">重ねて配置（従来）</option></select></label><label class="field-label">開始位置<select id="layout-start"><option value="after">記入済み部分の下</option><option value="offset">現在の用紙の上から指定</option><option value="next">直後に新しい用紙を挿入</option></select></label></div><label hidden>上から <output>0%</output><input type="range" min="0" max="100" value="0" style="width:100%"></label><p class="feedback"></p>';
+  placement.parentElement.after(box);
+  const columns=$('layout-columns'),start=$('layout-start'),slider=box.querySelector('input');
+  box.oninput=()=>{
+   const manual=start.value==='offset';
+   start.parentElement.hidden=columns.value==='0';
+   slider.parentElement.hidden=!manual||columns.value==='0';
+   box.querySelector('output').textContent=slider.value+'%';
+   box.querySelector('p').textContent=columns.value==='0'?'同じ用紙に少しずつずらして配置します。':(manual?'指定位置のメモと重なる場合があります。':'')+'用紙に収まらない段は次の新しい用紙に配置します。縦長無限は下へ続きます。';
+  };
+  box.oninput();
+ }
  async function accept(){
   const job=pendingDocument;
   if(!job?.ready||job.accepting)return;
@@ -318,11 +373,13 @@ window.SumiMedia=(()=>{
   const fitSource=!asObjects&&$('document-paper-fit').value==='source';
   const chosen=new Set([...$('document-preview').querySelectorAll('input:checked')].map(el=>Number(el.dataset.page)));
   let selected=preview.filter((_,i)=>chosen.has(i));
+  const columns=asObjects&&selected.length>1?Number($('layout-columns').value):0;
+  const start=columns&&$('layout-start').value,percent=columns&&Number($('object-arrangement').querySelector('input').value);
   const validTarget=()=>hooks.current()===n&&job===pendingDocument&&$('document-dialog').open&&
    (!(asObjects||onCurrent)||n.pages[n.pageIndex||0]===page);
   const checkLimits=()=>{
    if(!validTarget())throw Error('取り込み先のページを開き直してください');
-   if(asObjects&&(page.objects?.length||0)+selected.length>60)throw Error('画像と表は1ページ合計60個までです');
+   if(asObjects&&!columns&&(page.objects?.length||0)+selected.length>60)throw Error('画像と表は1ページ合計60個までです');
    if(onCurrent&&(selected.length!==1||!page||page.background))throw Error('今のシートには資料のないページに1枚だけ貼り付けられます');
    if(!asObjects&&!onCurrent&&n.pages.length+selected.length>300)throw Error('1メモは300ページまでです。別のメモに取り込んでください');
   };
@@ -351,6 +408,19 @@ window.SumiMedia=(()=>{
    }
    checkLimits();
    if((n.attachments?.length||0)+staged.length>1000)throw Error('添付ファイルが上限の1000件を超えます。別のメモに取り込んでください');
+   if(columns){
+    hooks.beforeMedia();
+    const items=selected.map((p,i)=>({...pages[i].background,width:p.width,height:p.height}));
+    const {draft,ids}=arrangeDocuments(n,items,columns,start,percent);
+    draft.attachments=[...(draft.attachments||[]),...staged];
+    const next=await hooks.commitDraft(n,draft);
+    committed=true;job.ready=false;
+    try{await job.onAccepted?.()}catch{}
+    if(pendingDocument===job){$('document-dialog').close();preview=[];pendingDocument=null}
+    if(hooks.current()===next){hooks.refresh();hooks.revealDocuments?.();hooks.selectObjects?.(ids)}
+    status(selected.length+'枚を'+columns+'列に配置しました。');
+    return;
+   }
    if(asObjects)hooks.beforePageEdit?.(['objects']);
    else if(onCurrent)hooks.beforePageEdit?.(fitSource?['background','canvas']:['background']);
    const previous={attachments:n.attachments,updatedAt:n.updatedAt,objects:page?.objects,canvas:page?.canvas,background:page?.background};
@@ -411,7 +481,7 @@ window.SumiMedia=(()=>{
   target.addEventListener('paste',async e=>{e.preventDefault();const files=[...(e.clipboardData?.files||[])];if(!files.length)for(const item of e.clipboardData?.items||[]){const file=item.getAsFile?.();if(file)files.push(file);}try{const blob=await clipboardImage(files);if(!dialog.open)return;if(!blob){help.textContent='画像が見つかりません。画像をコピーして、もう一度貼り付けてください。';return;}dialog.close();await insert(blob);}catch(error){help.textContent=error.message;}});
   dialog.showModal();target.focus();
  }
- function installImageSources(){const paste=$('paste-document'),menu=document.createElement('details'),summary=document.createElement('summary'),panel=document.createElement('div'),camera=document.createElement('button'),clipboard=document.createElement('button'),capture=document.createElement('input');menu.className='workspace-menu image-source-menu';summary.className='tool-btn';summary.textContent='図挿入 ▼';summary.setAttribute('aria-label','図挿入の方法を選択');panel.className='workspace-menu-panel';paste.before(menu);paste.textContent='ファイルから挿入';camera.type='button';camera.className='secondary-small';camera.textContent='カメラ撮影';clipboard.type='button';clipboard.className='secondary-small';clipboard.id='paste-clipboard-image';clipboard.textContent='クリップボードから貼り付け';clipboard.onclick=()=>{menu.open=false;pasteClipboardImage();};capture.type='file';capture.accept='image/*';capture.setAttribute('capture','environment');capture.hidden=true;capture.id='camera-file';panel.append(paste,clipboard,camera);menu.append(summary,panel,capture);paste.onclick=()=>{menu.open=false;importMode='objects';$('document-file').click();};capture.onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f){importMode='objects';choose(f);}};
+ function installImageSources(){const paste=$('paste-document'),menu=document.createElement('details'),summary=document.createElement('summary'),panel=document.createElement('div'),camera=document.createElement('button'),clipboard=document.createElement('button'),capture=document.createElement('input');menu.className='workspace-menu image-source-menu';summary.className='tool-btn';summary.textContent='図挿入 ▼';summary.setAttribute('aria-label','図挿入の方法を選択');panel.className='workspace-menu-panel';paste.before(menu);paste.textContent='ファイルから挿入';camera.type='button';camera.className='secondary-small';camera.textContent='カメラ撮影';clipboard.type='button';clipboard.className='secondary-small';clipboard.id='paste-clipboard-image';clipboard.textContent='クリップボードから貼り付け';clipboard.onclick=()=>{menu.open=false;pasteClipboardImage();};capture.type='file';capture.accept='image/*';capture.setAttribute('capture','environment');capture.hidden=true;capture.id='camera-file';panel.append(paste,clipboard,camera);menu.append(summary,panel,capture);paste.onclick=()=>{menu.open=false;pickDocument('objects');};capture.onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f){importMode='objects';choose(f);}};
   camera.onclick=async()=>{menu.open=false;importMode='objects';if(/iPad|iPhone|Android/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)){capture.click();return;}if(!navigator.mediaDevices?.getUserMedia){capture.click();return;}
    const dialog=document.createElement('dialog'),head=document.createElement('div'),video=document.createElement('video'),snap=document.createElement('button'),cancel=document.createElement('button'),message=document.createElement('p');dialog.className='camera-dialog';head.className='dialog-head';snap.type=cancel.type='button';snap.className='primary-small';cancel.className='secondary-small';snap.textContent='撮影してトリミング';cancel.textContent='キャンセル';snap.disabled=true;video.autoplay=true;video.muted=true;video.playsInline=true;message.textContent='カメラへのアクセスを許可してください';head.append(snap,cancel);dialog.append(head,video,message);document.body.append(dialog);dialog.showModal();let stream=null,closed=false;const stop=()=>{closed=true;stream?.getTracks().forEach(t=>t.stop());dialog.remove();};dialog.addEventListener('close',stop);cancel.onclick=()=>dialog.close();try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(closed){stream.getTracks().forEach(t=>t.stop());return;}video.srcObject=stream;await video.play();snap.disabled=false;message.textContent='撮影後にトリミングしてから挿入できます';}catch(e){stream?.getTracks().forEach(t=>t.stop());message.textContent='カメラを利用できません。ブラウザのカメラ許可と接続を確認してください。';}
    snap.onclick=()=>{if(!video.videoWidth||!video.videoHeight)return;snap.disabled=true;const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d').drawImage(video,0,0);c.toBlob(blob=>{if(closed)return;if(!blob){snap.disabled=false;message.textContent='撮影できませんでした。再度お試しください';return;}dialog.close();importMode='objects';choose(new File([blob],'カメラ_'+new Date().toISOString().replace(/[:.]/g,'-')+'.jpg',{type:'image/jpeg'}));},'image/jpeg',.92);};
@@ -449,10 +519,10 @@ window.SumiMedia=(()=>{
  function pickDocument(mode,format){
   const input=$('document-file'),other='.docx,.xlsx,.pptx,.doc,.xls,.ppt,image/*';
   importMode=mode;
-  input.multiple=format==='pdf';
+  input.multiple=mode==='objects'||format==='pdf';
   input.accept=format==='pdf'?'.pdf,application/pdf,.zip,application/zip':format==='other'?other:'.pdf,'+other;
   input.click();
  }
  function init(h){hooks=h;const top=document.createElement('button');top.id='accept-document-top';top.type='button';top.className='primary-small';top.textContent='取り込み確定';top.disabled=true;$('document-dialog').querySelector('.dialog-head').append(top);top.onclick=()=>$('accept-document').click();if(window.MutationObserver)new MutationObserver(()=>{top.disabled=$('accept-document').disabled;}).observe($('accept-document'),{attributes:true,attributeFilter:['disabled']});recordingButton(false);$('document-import').onclick=()=>pickDocument('background');$('paste-document').onclick=()=>pickDocument('objects');installImageSources();installBackgroundMenu();$('document-file').onchange=e=>{const files=[...e.target.files];e.target.value='';choose(files);};$('close-document').onclick=()=>$('document-dialog').close();$('document-dialog').addEventListener('close',()=>{pendingDocument=null;preview=[];clearPreview();});$('accept-document').onclick=accept;$('record-button').onclick=()=>window.notesVoice?.open();$('record-pause').onclick=pauseRecording;$('open-recordings').onclick=()=>hooks.openAudio();$('cache-files').onclick=cacheNote;$('export-bundle').onclick=bundle;$('recover-recordings').onclick=async()=>{try{for(const session of await all('recordings')){if(recording?.session.id===session.id)continue;await finishSession(session);}}catch(e){status(e.message);}};all('recordings').then(a=>{$('recover-recordings').hidden=!a.length;}).catch(e=>status(e.message));document.addEventListener('visibilitychange',()=>{if(document.hidden&&recording){stop('画面が非表示になったため録音を停止・保存しました');}});window.addEventListener('beforeunload',e=>{if(recording){e.preventDefault();e.returnValue='';}});}
- return {discardCalendarFile:id=>del('files',id),init,editImage,pickDocument,clipboardImage,importFiles:async(files,mode,onAccepted)=>{importMode=mode;await choose(files);if(pendingDocument)pendingDocument.onAccepted=onAccepted;},render,file,prepareTranscription,sync,image,pageImages,renderBackground,drawBackground,drawObject,layerImages,wavHeader,recordingFormat,recordingLimit,recordedMs,assembleRecording,createRecorder,startLive:config=>start(config),isRecording:()=>!!recording,recordingNote:()=>recording?.session.noteId,storeFile};
+ return {arrangeDocuments,discardCalendarFile:id=>del('files',id),init,editImage,pickDocument,clipboardImage,importFiles:async(files,mode,onAccepted)=>{importMode=mode;await choose(files);if(pendingDocument)pendingDocument.onAccepted=onAccepted;},render,file,prepareTranscription,sync,image,pageImages,renderBackground,drawBackground,drawObject,layerImages,wavHeader,recordingFormat,recordingLimit,recordedMs,assembleRecording,createRecorder,startLive:config=>start(config),isRecording:()=>!!recording,recordingNote:()=>recording?.session.noteId,storeFile};
 })();
