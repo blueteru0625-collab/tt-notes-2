@@ -29,11 +29,151 @@ window.SumiImport=(()=>{
    for(let r=1;r<=Math.max(1,maxRow);r+=24)for(let k=1;k<=Math.max(1,maxCol);k+=6){const c=canvas(1680,1200),ctx=c.getContext('2d');ctx.font='bold 26px sans-serif';ctx.fillText(attr(sheet,'name')+' ／ 行'+r+'〜'+(r+23)+'・列'+k+'〜'+(k+5),35,25);ctx.font='19px sans-serif';for(let i=0;i<=24;i++){ctx.beginPath();ctx.moveTo(35,90+i*43);ctx.lineTo(1645,90+i*43);ctx.strokeStyle='#cbd3dc';ctx.stroke();}for(let i=0;i<=6;i++){ctx.beginPath();ctx.moveTo(35+i*268,90);ctx.lineTo(35+i*268,1122);ctx.stroke();}for(const cell of cells)if(cell.row>=r&&cell.row<r+24&&cell.col>=k&&cell.col<k+6){const x=41+(cell.col-k)*268,y=99+(cell.row-r)*43;ctx.save();ctx.beginPath();ctx.rect(x,y,254,32);ctx.clip();ctx.fillText(cell.value,x,y);ctx.restore();}out.push(await page(c));progress('Excelを簡易変換中 '+out.length+'ページ');await sleep();}
   }return out;
  }
+ // Work in slide points. Keep table coordinates relative to their frame.
+ const children=(n,k)=>Array.from(n?.children||[]).filter(a=>a.localName===k);
+ const one=(n,k)=>children(n,k)[0];
+ const num=(n,k,f=0)=>Number(n?.getAttribute(k)??f);
+ const pt=(n,k,f=0)=>num(n,k,f*12700)/12700;
+ function slidePainter(ctx,z,theme,defaults){
+  const colors={dk1:'000000',lt1:'FFFFFF',dk2:'24384B',lt2:'EEEEEE'};
+  for(const n of theme?.children||[]){
+   const v=n.children[0];colors[n.localName]=attr(v,'lastClr')||attr(v,'val');
+  }
+  function color(node,fallback){
+   const c=one(node,'solidFill')?.children[0],v=attr(c,'val');
+   if(!v)return fallback;
+   const hex=c.localName==='schemeClr'?colors[({bg1:'lt1',bg2:'lt2',tx1:'dk1',tx2:'dk2'})[v]||v]:v;
+   if(!/^[0-9a-f]{6}$/i.test(hex))return fallback;
+   const mod=num(one(c,'lumMod'),'val',100000)/100000,off=num(one(c,'lumOff'),'val')/100000;
+   return '#'+hex.match(/../g).map(s=>Math.min(255,Math.max(0,Math.round(parseInt(s,16)*mod+255*off))).toString(16).padStart(2,'0')).join('');
+  }
+  function drawText(body,box,W,H,cell=false){
+   if(!body||!W||!H)return;
+   const pr=one(body,'bodyPr'),m=cell?box:pr;
+   const margin=(k,f)=>Math.max(0,pt(m,cell?'mar'+k.toUpperCase():k+'Ins',f));
+   const left=Math.min(W*.13,margin('l',7.2)),right=Math.min(W*.13,margin('r',7.2));
+   const top=Math.min(H*.08,margin('t',3.6)),bottom=Math.min(H*.08,margin('b',3.6));
+   const width=W-left-right,lines=[];
+   ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();ctx.textBaseline='alphabetic';
+   for(const p of children(body,'p')){
+    const pp=one(p,'pPr'),lvl='lvl'+(num(pp,'lvl')+1)+'pPr';
+    const def=one(pp,'defRPr')||one(one(one(body,'lstStyle'),lvl),'defRPr')||one(one(defaults,lvl),'defRPr');
+    const base=num(def,'sz',1800)/100,align=attr(pp,'algn')||'l';
+    const spacing=(k,size,f)=>{const el=one(pp,k)?.children[0];return !el?f:el.localName==='spcPts'?num(el,'val')/100:size*num(el,'val')/100000};
+    let parts=[],length=0,size=0,first=true;
+    const indent=()=>Math.min(width*.8,Math.max(0,pt(pp,'marL')+(first?pt(pp,'indent'):0)));
+    function flush(){
+     const fs=size||num(one(p,'endParaRPr'),'sz',base*100)/100;
+     const line=fs*1.1;
+     lines.push({parts,length,align,indent:indent(),height:Math.max(fs,spacing('lnSpc',line,line)),before:first&&lines.length?spacing('spcBef',fs,0):0,after:0});
+     parts=[];length=size=0;first=false;
+    }
+    for(const run of p.children){
+     if(run.localName==='br'){flush();continue}
+     const str=one(run,'t')?.textContent;if(!str)continue;
+     const rp=one(run,'rPr'),fs=num(rp,'sz',base*100)/100;
+     const font=(num(rp,'i')?'italic ':'')+(num(rp,'b',num(def,'b'))?'bold ':'')+fs+'px "Yu Gothic","Meiryo UI","Noto Sans CJK JP",sans-serif';
+     const fill=color(rp,color(def,'#111111'));
+     ctx.font=font;
+     for(const ch of str){
+      if(ch==='\t'){
+       const step=Math.max(1,pt(pp,'defTabSz',72));
+       const stop=children(one(pp,'tabLst'),'tab').map(t=>pt(t,'pos')).find(x=>x>length);
+       length=stop||(Math.floor(length/step)+1)*step;
+       parts.push({font,fill,str:'',x:length});continue;
+      }
+      const advance=ctx.measureText(ch).width;
+      if(attr(pr,'wrap')!=='none'&&length&&length+advance>(width-indent())*(cell?1.18:1.045))flush();
+      let last=parts.at(-1);
+      if(!last||last.font!==font||last.fill!==fill){last={font,fill,str:'',x:length};parts.push(last)}
+      last.str+=ch;size=Math.max(size,fs);length+=advance;
+     }
+    }
+    flush();lines.at(-1).after=spacing('spcAft',base,0);
+   }
+   const total=lines.reduce((s,l)=>s+l.before+l.height+l.after,0);
+   const scale=Math.min(1,(H-top-bottom)/(total||1)),free=H-top-bottom-total*scale;
+   const anchor=attr(m,'anchor')||(cell?'ctr':'t');
+   let y=top+free*(anchor==='ctr'?.5:anchor==='b'?1:0);
+   for(const line of lines){
+    y+=line.before*scale;
+    const avail=width-line.indent,sx=Math.min(1,avail/(line.length||1)),dx=(avail-line.length*sx)*(line.align==='ctr'?.5:line.align==='r'?1:0);
+    ctx.save();ctx.translate(left+line.indent+dx,y+line.height*scale*.82);ctx.scale(sx,scale);
+    for(const part of line.parts){ctx.font=part.font;ctx.fillStyle=part.fill;if(part.str)ctx.fillText(part.str,part.x,0)}
+    ctx.restore();y+=(line.height+line.after)*scale;
+   }
+   ctx.restore();
+  }
+  function table(tbl,w,h){
+   const rows=children(tbl,'tr'),cols=children(one(tbl,'tblGrid'),'gridCol');
+   function edges(items,k,span){
+    const total=items.reduce((s,n)=>s+num(n,k),0)||1,a=[0];
+    for(const n of items)a.push(a.at(-1)+span*num(n,k)/total);
+    return a;
+   }
+   const xs=edges(cols,'w',w),ys=edges(rows,'h',h);
+   rows.forEach((row,i)=>children(row,'tc').forEach((tc,j)=>{
+    if(num(tc,'hMerge')||num(tc,'vMerge')||j>=cols.length)return;
+    const cw=xs[Math.min(cols.length,j+num(tc,'gridSpan',1))]-xs[j],ch=ys[Math.min(rows.length,i+num(tc,'rowSpan',1))]-ys[i];
+    const pr=one(tc,'tcPr');
+    ctx.save();ctx.translate(xs[j],ys[i]);
+    ctx.fillStyle=color(pr,'#ffffff');ctx.fillRect(0,0,cw,ch);
+    for(const [k,x,y,u,v] of [['lnL',0,0,0,ch],['lnT',0,0,cw,0],['lnR',cw,0,cw,ch],['lnB',0,ch,cw,ch]]){
+     const line=one(pr,k);if(one(line,'noFill'))continue;
+     ctx.strokeStyle=color(line,'#555555');ctx.lineWidth=pt(line,'w',.8);
+     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+    }
+    drawText(one(tc,'txBody'),pr,cw,ch,true);ctx.restore();
+   }));
+  }
+  const placeholders=new Map();
+  async function draw(tree,rels,layout=false){
+   for(const node of tree?.children||[]){
+    const kind=node.localName;
+    if(!['pic','grpSp','graphicFrame','sp','cxnSp'].includes(kind))continue;
+    const ph=by(node,'ph')[0],idx=num(ph,'idx');
+    const sp=one(node,'spPr')||one(node,'grpSpPr'),tr=one(sp,'xfrm')||one(node,'xfrm')||(ph&&placeholders.get(idx));
+    if(layout&&ph){if(tr)placeholders.set(idx,tr);continue}
+    if(!tr)continue;
+    const off=one(tr,'off'),ext=one(tr,'ext'),w=pt(ext,'cx'),h=pt(ext,'cy');
+    ctx.save();ctx.translate(pt(off,'x')+w/2,pt(off,'y')+h/2);ctx.rotate(num(tr,'rot')*Math.PI/10800000);
+    ctx.scale(num(tr,'flipH')?-1:1,num(tr,'flipV')?-1:1);ctx.translate(-w/2,-h/2);
+    if(kind==='grpSp'){
+     const co=one(tr,'chOff'),ce=one(tr,'chExt');
+     ctx.scale(w/(pt(ce,'cx')||w||1),h/(pt(ce,'cy')||h||1));ctx.translate(-pt(co,'x'),-pt(co,'y'));await draw(node,rels,layout);
+    }else if(kind==='graphicFrame'){
+     const tbl=by(node,'tbl')[0];if(tbl)table(tbl,w,h);
+    }else if(kind==='pic'){
+     const data=z[rels[attr(by(node,'blip')[0],'embed')]];
+     if(data)try{
+      const im=await bitmap(new Blob([data])),crop=by(node,'srcRect')[0],v=k=>num(crop,k)/100000;
+      ctx.drawImage(im,v('l')*im.width,v('t')*im.height,(1-v('l')-v('r'))*im.width,(1-v('t')-v('b'))*im.height,0,0,w,h);
+     }catch{ctx.fillStyle='#943';ctx.font='10px sans-serif';ctx.fillText('画像形式未対応',0,0)}
+    }else{
+     const fill=color(sp,null),ln=one(sp,'ln');
+     if(fill){ctx.fillStyle=fill;ctx.fillRect(0,0,w,h)}
+     if((ln||kind==='cxnSp')&&!one(ln,'noFill')){
+      ctx.lineWidth=pt(ln,'w',1);ctx.strokeStyle=color(ln,'#333333');
+      if(kind==='cxnSp'){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(w,h);ctx.stroke()}else ctx.strokeRect(0,0,w,h);
+     }
+     drawText(one(node,'txBody'),null,w,h);
+    }
+    ctx.restore();
+   }
+  }
+  return draw;
+ }
  async function pptx(z,progress){const d=read(z,'ppt/presentation.xml');if(!d)throw Error('PowerPointを読み込めません');const size=by(d,'sldSz')[0],w=Number(attr(size,'cx'))||12192000,h=Number(attr(size,'cy'))||6858000,rels=relationships(z,'ppt/_rels/presentation.xml.rels','ppt'),slides=by(d,'sldId').map(n=>rels[n.getAttribute('r:id')||attr(n,'id')]).filter(Boolean),out=[];if(slides.length>MAXP)throw Error('スライドは60枚までです');
-  for(const f of slides){const doc=read(z,f);if(!doc)continue;const scale=1600/w,c=canvas(1600,Math.round(h*scale)),ctx=c.getContext('2d'),filename=f.split('/').pop(),r=relationships(z,'ppt/slides/_rels/'+filename+'.rels','ppt/slides');
-   for(const node of Array.from(by(doc,'spTree')[0]?.children||[])){const trans=by(node,'xfrm')[0],off=trans&&by(trans,'off')[0],ext=trans&&by(trans,'ext')[0],x=Number(attr(off,'x'))*scale,y=Number(attr(off,'y'))*scale,sw=Number(attr(ext,'cx'))*scale,sh=Number(attr(ext,'cy'))*scale;
-    if(node.localName==='pic'){const blip=by(node,'blip')[0],b=z[r[attr(blip,'embed')]];if(b)try{const im=await bitmap(new Blob([b]));ctx.drawImage(im,x,y,sw||im.width,sh||im.height);}catch{}continue;}
-    if(node.localName!=='sp')continue;const texts=by(node,'p').map(p=>text(p)).join('\n');if(!texts)continue;const fs=Number(attr(by(node,'rPr')[0],'sz'))/100||20;ctx.font=Math.max(18,fs*1600/960)+'px sans-serif';ctx.fillStyle='#24384b';ctx.save();ctx.beginPath();ctx.rect(x,y,sw||1500,sh||c.height);ctx.clip();wrap(ctx,texts,x,y,sw||1500,Math.max(24,fs*1600/960*1.3));ctx.restore();}
+  const theme=read(z,'ppt/theme/theme1.xml'),defaults=by(d,'defaultTextStyle')[0];
+  for(const f of slides){
+   const doc=read(z,f);if(!doc)throw Error('スライドを取得できません');
+   const scale=MAXSIDE/Math.max(w,h),c=canvas(Math.round(w*scale),Math.round(h*scale)),ctx=c.getContext('2d');
+   ctx.scale(scale*12700,scale*12700);
+   const draw=slidePainter(ctx,z,theme&&by(theme,'clrScheme')[0],defaults);
+   const refs=file=>relationships(z,file.replace(/([^/]+)$/, '_rels/$1.rels'),file.slice(0,file.lastIndexOf('/')));
+   const r=refs(f),layout=Object.values(r).find(name=>name.includes('/slideLayouts/')),base=layout&&read(z,layout);
+   if(base)await draw(by(base,'spTree')[0],refs(layout),true);
+   await draw(by(doc,'spTree')[0],r);
    out.push(await page(c));progress('PowerPointを簡易変換中 '+out.length+' / '+slides.length);await sleep();
   }return out;
  }
