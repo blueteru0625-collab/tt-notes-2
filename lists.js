@@ -316,7 +316,7 @@ function init(h){
    for(const [key,label] of [['color','文字色'],['highlight','背景色']]){const group=el('label',label),field=el('input');field.type='color';field.id='list-text-'+key;field.setAttribute('aria-label',label);field.onchange=()=>format(key,field.value);group.append(field);formatBar.append(group);if(key==='highlight')formatBar.append(button('背景解除',()=>format('highlight','')));}
    for(const [key,label,name] of [['bold','B','太字'],['italic','I','斜体'],['underline','U','下線']]){const b=button(label,()=>format(key,b.getAttribute('aria-pressed')!=='true'));b.id='list-text-'+key;b.className='text-format '+key;b.setAttribute('aria-label',name);formatBar.append(b);}
    const normal=button('通常ﾍﾟｰｼﾞ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('ToDo連携',async()=>{
-     try{const tasks=await import('./task-link.js?v=rc38');tasks.open(h)}
+     try{const tasks=await import('./task-link.js?v=rc39');tasks.open(h)}
      catch(e){h.notify('ToDo連携を開けません。'+e.message)}
    });
    sync.id='task-link-button';formatBar.append(normal,sync);$('input-dock')?.append(formatBar);
@@ -324,7 +324,7 @@ function init(h){
   formatBar.hidden=!canEdit();if(!canEdit())return;
   const parent=globalThis.TTWideToolbar?.active()?$('wide-mode-tools'):$('input-dock');if(parent&&formatBar.parentElement!==parent)parent.append(formatBar);
   const normal=$('list-normal-page');normal.before(lines);
-  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc38').then(m=>m.displayAuto(h)).catch(()=>{});
+  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc39').then(m=>m.displayAuto(h)).catch(()=>{});
   else $('task-link-button').textContent='ToDo連携';
   $('task-link-button').hidden=listKind(h.current())!=='todo';refreshFormat();
  }

@@ -170,17 +170,37 @@ const eligible=x=>!x.noCheck&&!x.handwriting&&x.text?.trim();
 export function pending(items,links,ignored){
  return items.filter(x=>eligible(x)&&(links[x.id]?!same(x,links[x.id]):!ignored.has(x.id)));
 }
-export async function flushGoogle(s){
+export async function syncGoogle(s,h){
+ const remote=await s.api.read(s.listId);
+ const n=s.note();
+ if(!s.live()||!n||s.composing||s.dirty)return 0;
+ const links=Object.assign(Object.create(null),JSON.parse(TTStorage.getItem(s.key)||'{}'));
+ const rows=compare(n.lists.todo.filter(eligible),remote,links);
+ const pulls=rows.filter(x=>x.action==='pull'&&(x.l||!x.r.done)).map(x=>({...x,choice:'pull'}));
+ const pairs=rows.filter(x=>x.action==='pair');
+ const issues=rows.filter(x=>['lost','ambiguous','conflict'].includes(x.action));
+ if(pulls.length){
+  if(h.busy?.(n)){await flushGoogle(s,remote);return -1;}
+  const draft=draftFor(n,pulls,h.uid,window.TTLists);
+  await h.commitDraft(n,draft);
+ }
+ for(const x of [...pairs,...pulls])links[x.newId||x.l.id]={id:x.r.id,...value(x.r)};
+ if(pairs.length||pulls.length)TTStorage.setItem(s.key,JSON.stringify(links));
+ if(!s.live()||s.dirty||s.composing)return issues.length;
+ const held=await flushGoogle(s,remote);
+ return Math.max(held,issues.length);
+}
+export async function flushGoogle(s,snapshot){
  const {api,key,listId,ignored}=s;
  const get=()=>s.note()?.lists?.todo||[];
  const read=()=>Object.assign(Object.create(null),JSON.parse(TTStorage.getItem(key)||'{}'));
  const links=read(),todo=pending(get(),links,ignored).map(x=>({id:x.id,...value(x)}));
  if(!todo.length)return 0;
- const remote=await api.read(listId);
+ const remote=snapshot||await api.read(listId);
  const reserved=new Set(remote.map(x=>x.text));
  let held=0;
  for(const t of todo){
-  if(!s.live())break;
+  if(!s.live()||s.composing||s.dirty)break;
   const current=get(),now=current.find(x=>x.id===t.id);
   if(!now||!eligible(now)||!same(now,t))continue;
   const last=links[t.id],prev=last&&remote.find(x=>x.id===last.id);
@@ -229,16 +249,16 @@ function runAuto(h,cfg,api){
   }
   s.running=true;s.dirty=false;
   try{
-   const go=()=>s.live()?flushGoogle(s):0;
+   const go=()=>s.live()?syncGoogle(s,h):0;
    const held=navigator.locks?.request?await navigator.locks.request('ttnotes2-task-link',go):await go();
-   s.error='';show(held?'要確認 '+held:'自動ON');
+   s.error='';show(held<0?'編集後に同期':held?'要確認 '+held:'双方向ON');later(held<0?10000:60000);
   }catch(e){
    if(e.message.includes('再接続')){stopAuto(noteId);displayAuto(h);h.notify('Google Tasksに再接続してください。');return}
-   show('送信待ち');s.error=e.message;later(60000);
+   show('同期待ち');s.error=e.message;later(60000);
   }finally{s.running=false;if(s.dirty)later(5000)}
  }
- s.schedule=()=>{s.dirty=true;show('送信待ち');later(5000)};
- show('自動ON');later(500);
+ s.schedule=()=>{s.dirty=true;show('同期待ち');later(5000)};
+ show('双方向ON');later(500);
 }
 if(typeof globalThis.addEventListener==='function'){
  window.addEventListener('online',()=>sessions.forEach(s=>s.schedule()));
@@ -302,18 +322,18 @@ export function open(h){
   const cfg=JSON.parse(TTStorage.getItem(autoKey(noteId))||'null');
   const active=sessions.get(noteId);
   if(cfg){
-   add(auto,'p','Google自動送信先　'+cfg.name+' ／ '+(active?.msg||'再接続後に再開してください。')+(active?.error?' '+active.error:''));
-   add(auto,'button','自動送信をオフ', {onclick:()=>{
+   add(auto,'p','Google同期先　'+cfg.name+' ／ '+(active?.msg||'再接続後に再開してください。')+(active?.error?' '+active.error:''));
+   add(auto,'button','自動同期をオフ', {onclick:()=>{
     stopAuto(noteId);TTStorage.removeItem(autoKey(noteId));displayAuto(h);autoUI();
    }});
   }
   if(pick.hidden||!list.value)return;
   const name=list.selectedOptions[0].text;
   const resume=cfg&&cfg.client===client&&cfg.listId===list.value;
-  add(auto,'p','この端末でアプリを開いている間、新規ToDoと連携済みの項目名・期限・完了状態をGoogleへ自動送信します。削除は連動しません。Googleからの取込は手動です。再起動・認証切れの後は再接続して再開してください。');
-  add(auto,'button',resume?'自動送信を再開':'Googleへ自動送信をオン',{onclick:()=>{
+  add(auto,'p','アプリを開いている間、約1分ごとに未完了の新着を取り込み、連携済みの件名・期限・完了を双方向に同期します。削除と競合は保留します。再起動・認証切れ後は再接続してください。');
+  add(auto,'button',resume?'双方向同期を再開':'取り込んで双方向同期',{onclick:()=>{
    const note=h.current();
-   if(note?.id!==noteId||!api||!confirm('「'+note.title+'」からGoogle「'+name+'」へ自動送信しますか？'+(resume?'未送信の変更も送信します。':'既存の未連携項目は対象外です。')))return;
+   if(note?.id!==noteId||!api||!confirm('「'+note.title+'」とGoogle「'+name+'」を同期しますか？新規ToDoもGoogleに送信します。既存の未連携項目の送信は「変更を比較」から選択してください。'))return;
    const settings=resume?cfg:{noteId,listId:list.value,name,client,skip:note.lists.todo.filter(eligible).map(x=>x.id)};
    TTStorage.setItem(autoKey(noteId),JSON.stringify(settings));runAuto(h,settings,api);dialog.close();
   }});

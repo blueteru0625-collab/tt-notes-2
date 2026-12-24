@@ -106,5 +106,29 @@ window.TTPaper=(()=>{
   if(next.pages.some(p=>(p.objects?.length||0)>60||(p.strokes?.length||0)>20000||(p.texts?.length||0)>1000))return {error:'1ページの図・手書き・文字枠の上限を超えるため用紙を変更できません。元のメモを保持しています'};
   next.pageIndex=Math.max(0,next.pages.findIndex(p=>p.id===(activeRoot||activeId)));return {note:next};
  }
- return {preset,convert};
+ function prependMeeting(note,text,ctx,uid){
+  const root=clone(note.pages[0]),lists=note.lists&&clone(note.lists);
+  root.texts||=[];
+  let t=C.bodyText(root);
+  if(!t){t={id:C.bodyId,text:'',color:'#263a51'};root.texts.unshift(t)}
+  const prefix=text+(t.text?'\n':'');
+  if(prefix.length+t.text.length>500000||root.texts.length>1000)return {error:'本文または文字枠の上限を超えます'};
+  t.runs=C.richRuns(t.runs,t.text.length).map(r=>({...r,start:r.start+prefix.length,end:r.end+prefix.length}));
+  t.text=prefix+t.text;C.layoutBody(root);
+  const dy=bodyHeight(ctx,{...t,text,runs:[],flowTail:false});
+  for(const s of root.strokes||[])for(const point of s.points)point[1]+=dy;
+  for(const item of [...root.texts,...root.objects||[]])if(item!==t)item.y=(item.y||0)+dy;
+  for(const rows of Object.values(lists||{}))for(const row of rows)if(row.pageId===root.id&&Number.isFinite(row.sheetY))row.sheetY+=dy;
+  if(C.settings(root.canvas).mode!=='page')return {pages:[root],lists};
+  const clean={...root,strokes:[],objects:[],texts:[t]};
+  const plan=F.plan({pages:[clean],pageIndex:0,lists:{}},0,ctx,uid,{kind:'paper'});
+  if(plan?.error)return plan;
+  const pages=plan?.pages||[clean],starts=[0];
+  for(const p of pages.slice(0,-1))starts.push(starts.at(-1)+bodyHeight(ctx,C.bodyText(p)));
+  const result=distribute(root,pages,starts,ctx,uid,lists);
+  if(result.error)return result;
+  if(pages.length+note.pages.length-1>300)return {error:'ページ数の上限を超えます'};
+  return {pages,lists};
+ }
+ return {preset,convert,prependMeeting};
 })();

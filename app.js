@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc38'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc39'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc38')
+      const mod=await import('./outlook.mjs?v=rc39')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc38')
+      const {openPlanner}=await import('./planner.mjs?v=rc39')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc38')
+      const {openCalendar}=await import('./calendar.mjs?v=rc39')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -935,6 +935,10 @@
   }
   function onPointerDown(e){
     if(todoInput)return;
+    if(sheetEditing&&['pen','pencil','marker'].includes(tool)&&e.pointerType==='pen'){
+      if(!window.TTBody?.checkpoint())return;
+      finishSheetText(true);
+    }
     if(outlookView&&!drawing&&e.button===0&&!panMode&&(tool==='body'||e.pointerType==='mouse'&&tool==='pen')){
       const pos=calendarPoint(getCanvasCoords(e)),show=pos&&outlookView.hit(pos.x,pos.y)
       if(show){e.preventDefault();show();return}
@@ -1752,13 +1756,20 @@
     const hasPositionedContent=page.background||page.strokes?.length||page.objects?.length||
       page.texts?.some(t=>t.id!==C.bodyId)||['todo','shopping'].some(kind=>n.lists?.[kind]?.some(item=>item.pageId===page.id));
     const existing=legacy?n.body:body?.text||'';
-    const block=existing?(first?text+'\n\n'+existing:existing+'\n\n'+text):text;
+    const block=existing?(first?text+'\n'+existing:existing+'\n\n'+text):text;
     if((legacy||!hasPositionedContent)&&block.length>500000){toast('本文の文字数が上限を超えるため挿入できません');return false;}
     contentClipboard?.close();
     if(legacy){
       n.pageIndex=index;
       addUndoEntries(historyKey(),[{legacyBody:n.body}]);
       n.body=block;$('note-text').value=block;
+    }else if(first&&!page.background&&!n.listView){
+      const result=window.TTPaper.prependMeeting(n,text,$('ink-canvas').getContext('2d'),uid);
+      if(result.error){toast(result.error);return false}
+      const before=pageState(n);
+      n.pages.splice(0,1,...result.pages);n.pageIndex=0;
+      if(result.lists)n.lists=result.lists;
+      addUndoEntries(historyKey(),[{bodyFlow:{before,after:pageState(n)}}]);
     }else if(hasPositionedContent){
       // A separate page keeps the original paper's drawing and object positions intact.
       if(n.pages.length>=200){toast('ページ数が上限を超えるため挿入できません');return false;}
@@ -2528,7 +2539,7 @@
     if(body){C.layoutBody(page);applyCanvas();}
     const n=current();
     sheetEditing={page,id:t.id,note:n,key:historyKey(),historyBase,history:[]};
-    if(body&&window.TTBody){window.TTBody.open({t,notice:toast,selection:options.selection,viewport:options.viewport,selectAll:()=>{const pages=n.pages.filter(p=>C.bodyText(p));if(pages.length<2)return false;openTextSelection({selection:{start:{pageId:pages[0].id,offset:0},end:{pageId:pages.at(-1).id,offset:C.bodyText(pages.at(-1)).text.length}}});return true;},boundary:bodyBoundary,crossSelection:drag=>{if(n.pages.length<2)return false;const point={pageId:page.id,offset:drag.offset};openTextSelection({selection:{start:point,end:point},drag});return true;},pageBreak:()=>queueBodyPagination('hard'),before:beforeSheetTextChange,history:handleHistoryCommand,pageSize:size=>C.setPageTextSize(page,size),resizeLines:height=>{page.canvas={...canvasSettings(page),pitch:Math.max(3,Math.min(30,height*210/1000))};},pitch:()=>canvasSettings(page).pitch/210*1000,writingBottom:()=>C.writingArea(page).bottom,geometry:()=>({g:geometry(),scale:$('ink-canvas').getBoundingClientRect().width/geometry().w*geometry().zoom}),save:()=>{scheduleSave(n);queueBodyPagination();},layout:()=>{C.layoutBody(page);applyCanvas();positionSheetEditor();},done:()=>{finishSheetText();setTool('body');}});renderPage();globalThis.TTWideToolbar?.refresh();queueBodyPagination();return;}
+    if(body&&window.TTBody){window.TTBody.open({t,notice:toast,selection:options.selection,viewport:options.viewport,selectAll:()=>{const pages=n.pages.filter(p=>C.bodyText(p));if(pages.length<2)return false;openTextSelection({selection:{start:{pageId:pages[0].id,offset:0},end:{pageId:pages.at(-1).id,offset:C.bodyText(pages.at(-1)).text.length}}});return true;},boundary:bodyBoundary,crossSelection:drag=>{if(n.pages.length<2)return false;const point={pageId:page.id,offset:drag.offset};openTextSelection({selection:{start:point,end:point},drag});return true;},pageBreak:()=>queueBodyPagination('hard'),before:beforeSheetTextChange,history:handleHistoryCommand,pageSize:size=>C.setPageTextSize(page,size),resizeLines:height=>{page.canvas={...canvasSettings(page),pitch:Math.max(3,Math.min(30,height*210/1000))};},pitch:()=>canvasSettings(page).pitch/210*1000,writingBottom:()=>C.writingArea(page).bottom,geometry:()=>({g:geometry(),scale:$('ink-canvas').getBoundingClientRect().width/geometry().w*geometry().zoom}),save:()=>{scheduleSave(n);queueBodyPagination();},layout:()=>{C.layoutBody(page);applyCanvas();positionSheetEditor();},done:()=>{finishSheetText();if(!['pen','pencil','marker'].includes(tool))setTool('body');}});renderPage();globalThis.TTWideToolbar?.refresh();queueBodyPagination();return;}
     const box=document.createElement('div');box.id='sheet-text-editor';box.classList.toggle('body-editor',body);box.dataset.textId=t.id;box.classList.toggle('vertical-textbox',t.writingMode==='vertical-rl');
     if(t.callout){
       const svgNS='http://www.w3.org/2000/svg',svg=document.createElementNS(svgNS,'svg');
@@ -3050,7 +3061,7 @@
     const navigation=document.createElement('div');navigation.className='top-paper-navigation';navigation.setAttribute('aria-label','拡大とページ操作');for(const id of ['canvas-zoom-out','canvas-zoom-in','canvas-home','prev-page','page-label','next-page','add-page'])navigation.append($(id));document.querySelector('.topbar').append(navigation);
     $('canvas-dialog').querySelector('.dialog-body').prepend($('page-view').closest('label'));$('canvas-dialog').querySelector('.dialog-body').append(document.querySelector('.page-navigation'));
     const writing=$('writing-options');writing.className='settings-section';writing.open=true;$('settings-dialog').querySelector('.dialog-body').append(writing);
-    installCompactChrome();taskLists=window.TTLists.init({commitDraft:commitPageDraft,insertPages:(n,pages,index,beforeLists)=>{const afterLists=deepCopy(n.lists);insertPagesWithHistory(n,pages,index);const action=undoHistory.get(historyKey())?.at(-1)?.pageInsertion;if(action){action.beforeLists=beforeLists;action.afterLists=afterLists;}},beforeListDelete:listDeletionSnapshot,afterListDelete:recordListDeletion,current,uid,notify:toast,allNotes:()=>[...notes.values()].filter(n=>!n.deleted&&n.kind!=='folder'),todoMode:()=>todoInput,textMode:()=>!todoInput&&editingMode==='ink'&&['body','text'].includes(tool),geometry,addPage,refresh:()=>{updatePageUI();renderPage();},open:kind=>{contentClipboard?.close();const n=current();if(kind==='todo'&&n&&window.TTStart.noteKind(n)==='todo'&&(!n.title||n.starter||/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} メモ_/.test(n.title))){const d=new Date();n.title=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' ToDoリスト';$('note-title').value=n.title;$('current-crumb').textContent=n.title;scheduleSave(n);}if(kind==='ink')chooseInputMode('text');else setTab(kind);},pause:()=>{lastInkAt=now();syncAbort?.abort();},changed:n=>{n.listsVersion=3;lastInkAt=now();syncAbort?.abort();scheduleSave(n);}});installBullets();installTextActions();updateInputMode();updateAudioLibrary();
+    installCompactChrome();taskLists=window.TTLists.init({busy:n=>!!(drawing||sheetEditing||document.activeElement?.matches('input,textarea,[contenteditable=true]')||n.id===activeId&&document.querySelector('dialog[open]')),commitDraft:commitPageDraft,insertPages:(n,pages,index,beforeLists)=>{const afterLists=deepCopy(n.lists);insertPagesWithHistory(n,pages,index);const action=undoHistory.get(historyKey())?.at(-1)?.pageInsertion;if(action){action.beforeLists=beforeLists;action.afterLists=afterLists;}},beforeListDelete:listDeletionSnapshot,afterListDelete:recordListDeletion,current,uid,notify:toast,allNotes:()=>[...notes.values()].filter(n=>!n.deleted&&n.kind!=='folder'),todoMode:()=>todoInput,textMode:()=>!todoInput&&editingMode==='ink'&&['body','text'].includes(tool),geometry,addPage,refresh:()=>{updatePageUI();renderPage();},open:kind=>{contentClipboard?.close();const n=current();if(kind==='todo'&&n&&window.TTStart.noteKind(n)==='todo'&&(!n.title||n.starter||/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} メモ_/.test(n.title))){const d=new Date();n.title=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' ToDoリスト';$('note-title').value=n.title;$('current-crumb').textContent=n.title;scheduleSave(n);}if(kind==='ink')chooseInputMode('text');else setTab(kind);},pause:()=>{lastInkAt=now();syncAbort?.abort();},changed:n=>{n.listsVersion=3;lastInkAt=now();syncAbort?.abort();scheduleSave(n);}});installBullets();installTextActions();updateInputMode();updateAudioLibrary();
   }
   function installCompactChrome(){
     const dock=$('input-dock'),toolbar=document.querySelector('.ink-toolbar'),right=toolbar.querySelector('.toolbar-right');
@@ -3077,7 +3088,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc38')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc39')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3187,6 +3198,27 @@
     viewState=window.TTViewState?.init({current,syncNote:n=>!pristineStarter(n),deleted:id=>notes.get(id)?.deleted===true,editor:$('editor'),surfaces:()=>pageFlow.surfaces(),scrollHost:()=>pageFlow.scrollHost(),reveal:()=>pageFlow.reveal(),hidden:()=>!!startScreen?.active(),enabled:()=> (autoSync||manualSync)&&navigator.onLine!==false&&!window.SumiOffline?.localOnly,changed:()=>updateSyncButton()});
     pinchControl=window.TTPinch.init({scrollHost:paperScrollHost,fingerPan:()=>fingerScroll&&!todoInput&&!contentClipboard?.active(),penDown:()=>!!drawing&&activePointerType==='pen',zoom:()=>canvasSettings(notePage()).zoom,cancel:()=>{flushFingerPan();stopScrollMomentum();syncAbort?.abort();finishSheetText();contentClipboard?.cancelGesture();resetTextGesture();touchScroll=null;clearPaperPan();if(drawing){const d=drawing;drawing=null;d.preview?.remove();if(shapeFrame){cancelAnimationFrame(shapeFrame);shapeFrame=0;}if(d.eraser&&d.history&&notePage())notePage().strokes=d.history.strokes;renderPage();}inkRect=null;inkGeometry=null;},apply:zoom=>{const p=notePage();if(!p)return;setMemoZoom(zoom,'manual',true);}});
     window.addEventListener('blur',()=>{clearPaperPan();if(drawing)onPointerUp({pointerId:drawing.pointerId,type:'pointercancel'});resetTextGesture();});
+    const penTyping=()=>editingMode==='ink'&&!todoInput&&!drawing&&!panMode&&['pen','pencil','marker'].includes(tool)&&current()&&!current().deleted&&!calPage()&&!document.body.classList.contains('start-screen-open')&&!document.querySelector('dialog[open]');
+    function typeWithPen(){
+      if(!penTyping())return;
+      const end=C.bodyText(notePage())?.text.length||0;
+      if(!sheetEditing)openSheetText([40,0],true,undefined,{selection:{start:end,end}});
+      window.TTBody?.focus();
+    }
+    const kb=document.createElement('button');kb.type='button';kb.className='secondary-small';kb.style.cssText='font-size:17px;padding:0 5px;min-width:30px';kb.textContent='⌨';kb.title='ペンのまま本文入力';kb.setAttribute('aria-label',kb.title);
+    kb.onclick=typeWithPen;$('pen-size').parentElement.after(kb);
+    document.addEventListener('keydown',e=>{
+      if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.target.closest('input,textarea,select,[contenteditable],dialog')||!penTyping()||sheetEditing)return;
+      if(e.key==='Process'||e.keyCode===229){typeWithPen();return}
+      if(e.key.length!==1||e.key===' ')return;
+      typeWithPen();
+      if(document.activeElement?.classList.contains('body-rich')){e.preventDefault();document.execCommand('insertText',false,e.key)}
+    });
+    document.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='pen'&&sheetEditing?.id===C.bodyId&&e.target.closest('#paper')&&!e.target.closest('button,input,select')&&penTyping()){
+        e.stopPropagation();onPointerDown(e);
+      }
+    },true);
     const canvas=$('ink-canvas');canvas.addEventListener('pointerdown',onPointerDown);canvas.addEventListener('pointermove',onPointerMove);canvas.addEventListener('pointerup',onPointerUp);canvas.addEventListener('pointercancel',onPointerUp);canvas.addEventListener('lostpointercapture',onPointerUp);
     canvas.addEventListener('touchstart',onPaperTouch,{passive:false});
     canvas.addEventListener('touchmove',onPaperTouch,{passive:false});
@@ -3387,7 +3419,7 @@
     startScreen=window.TTStart.init({
       plannerPreview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc38');
+        const mod=await import('./planner.mjs?v=rc39');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -3803,7 +3835,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc38').then(mod=>{
+    void import('./outlook.mjs?v=rc39').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

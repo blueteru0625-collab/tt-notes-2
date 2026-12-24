@@ -42,6 +42,9 @@ window.TTMeetings = (() => {
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((value, i) => String(value).padStart(i ? 2 : 4, '0')).join('-');
   }
 
+  function meetingTitle(date,name) {
+    return date+' ('+'日月火水木金土'[new Date(date+'T00:00:00Z').getUTCDay()]+') '+name;
+  }
   function meetingText({ name, date, start, end, room, attendees, includePending }) {
     const lines = ['■会議：' + name];
     const formattedDate = date ? date.split('-').map(Number).map((part, index) => part + ['年', '月', '日'][index]).join('') +
@@ -160,7 +163,7 @@ window.TTMeetings = (() => {
       if (!noteIsCurrent() || !meeting || !note) return;
       if (!datePending.check.checked && (!date.reportValidity() || !validDate(date.value))) return;
       const titleDate = datePending.check.checked ? noteDate(note) : date.value;
-      if (rename(titleDate + ' ' + meeting.name + 'メモ')) notify('タイトルに反映しました');
+      if (rename(meetingTitle(titleDate,meeting.name))) notify('タイトルに反映しました');
     });
     function readDetails() {
       const meeting = selected();
@@ -400,7 +403,7 @@ window.TTMeetings = (() => {
       const date = noteDate(note);
       return meetings.find(template => {
         const title = date + ' ' + template.name + 'メモ';
-        return note.title === title || note.title?.startsWith(title + '_');
+        return [title,meetingTitle(date,template.name)].some(v=>note.title===v||note.title?.startsWith(v+'_'));
       });
     }
     function noteDetails(note) {
