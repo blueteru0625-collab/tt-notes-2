@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {movePlan} from '../task-link.js';
+const a={id:'a',text:'会議',due:'2026-12-25',done:true},b={id:'b',text:'買物'},r={...a,id:'r'};
+const result=movePlan([a,b,{text:'筆記',handwriting:true},{text:''}],[r],{});
+assert.deepEqual(result.push.map(x=>x.l),[b]);
+assert.equal(result.pairs.length,1);
+assert.equal(movePlan([a],[r],{a:r}).push.length,0);
+assert.throws(()=>movePlan([a],[{...r,done:false}],{}));
+assert.throws(()=>movePlan([a],[],{a:r}));
+assert.throws(()=>movePlan([a,a],[],{}));
+assert.throws(()=>movePlan([a],[r,r],{}));
+console.log('PASS move, retry, duplicates and conflicts');

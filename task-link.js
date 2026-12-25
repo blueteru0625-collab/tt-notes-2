@@ -239,7 +239,7 @@ export function displayAuto(h){
  if(!b||!id)return;
  const s=sessions.get(id);
  const msg=s?.msg||(TTStorage.getItem(autoKey(id))?'要再接続':'');
- b.textContent=msg?'Google · '+msg:'外部連携';
+ b.textContent=msg?'Google · '+msg:'移動・連携';
  b.title=s?s.name+' '+msg:'Google Tasks / Microsoft To Do';
 }
 function stopAuto(id){
@@ -283,6 +283,21 @@ if(typeof globalThis.addEventListener==='function'){
    s.composing=type==='compositionstart';if(!s.composing)s.schedule();
   }
  },true);
+}
+export function movePlan(items,remote,links){
+ const local=items.filter(eligible);
+ if(!local.length)throw Error('移動できる文字項目がありません。手書きは文字に入力し直してください。');
+ const names=new Set();
+ for(const l of local){
+  const title=l.text.trim();
+  if(title.length>1024)throw Error('1024文字を超える項目があります。短くしてください。');
+  if(names.has(title))throw Error('同名の項目があります。区別できる名前にしてください。');
+  names.add(title);
+ }
+ const rows=compare(local,remote,links).filter(x=>x.l);
+ const blocked=rows.find(x=>x.action!=='pair'&&(x.action!=='push'||x.r||remote.some(r=>r.text===x.l.text.trim())));
+ if(blocked)throw Error('「'+blocked.l.text+'」の連携先が不明か内容が異なります。「変更を比較」で確認してください。');
+ return {local,push:rows.filter(x=>x.action==='push'),pairs:rows.filter(x=>x.action==='pair')};
 }
 export function open(h){
  const noteId=h.current()?.id;
@@ -344,6 +359,41 @@ export function open(h){
   }
   if(pick.hidden||!list.value)return;
   const name=list.selectedOptions[0].text;
+  if(!cfg){
+   add(auto,'button','Google Task 連携 ToDoへ移動',{className:'go',onclick:action(async()=>{
+    const move=async()=>{
+     const note=h.current(),listId=list.value;
+     key='tasklinks:'+JSON.stringify([noteId,'g',client,listId]);
+     snapshot={note,stamp:note.updatedAt,json:JSON.stringify(note.lists.todo),saved:TTStorage.getItem(key)};
+     clear();
+     const verify=()=>{validate();if(TTStorage.getItem(autoKey(noteId)))throw Error('連携設定が変更されました。')};
+     const map=Object.assign(Object.create(null),JSON.parse(snapshot.saved||'{}'));
+     status.textContent='Googleの登録内容を確認中…';
+     const remote=await api.board(listId);verify();
+     const {local,push,pairs}=movePlan(note.lists.todo,remote,map);
+     if(!confirm(['「'+note.title+'」 → Google「'+name+'」','新規 '+push.length+'件 ／ 同じ内容を連携 '+(local.length-push.length)+'件','完了済みを含む件名・期限・完了状態を移します。階層は平坦になります。手書き・添付・本文は元の用紙に残ります。','この端末で用紙を連携側に移し、今後の新規項目も双方向同期します。共有リストでは他の参加者にも表示されます。'].join('\n'))){status.textContent='移動を取り消しました。';return}
+     function remember(l,id){
+      verify();map[l.id]={id,...value(l)};
+      const data=JSON.stringify(map);TTStorage.setItem(key,data);snapshot.saved=data;verify();
+     }
+     for(const x of pairs)remember(x.l,x.r.id);
+     for(const [i,x] of push.entries()){
+      verify();status.textContent='移動中 '+(i+1)+' / '+push.length;
+      remember(x.l,await api.send(listId,value(x.l)));
+     }
+     verify();
+     const cfg={noteId,listId,name,client,skip:[]};
+     TTStorage.setItem('googleBoardList',listId);
+     TTStorage.setItem(autoKey(noteId),JSON.stringify(cfg));
+     if(TTStorage.getItem(autoKey(noteId))!==JSON.stringify(cfg))throw Error('連携設定を保存できませんでした。');
+     runAuto(h,cfg,api);dialog.close();
+     window.dispatchEvent(new Event('tt-google-moved'));
+     h.notify(local.length+'件をGoogle「'+name+'」に連携しました。');
+    };
+    if(navigator.locks?.request)await navigator.locks.request('ttnotes2-task-link',move);else await move();
+   })});
+   add(auto,'p','用紙ごと移動します。登録済みの同一項目は再作成しません。途中で停止した場合、送信済みの項目はGoogleに残ります。');
+  }
   const resume=cfg&&cfg.client===client&&cfg.listId===list.value;
   add(auto,'p','アプリを開いている間、約1分ごとに未完了の新着を取り込み、連携済みの件名・期限・完了を双方向に同期します。削除と競合は保留します。再起動・認証切れ後は再接続してください。');
   add(auto,'button',resume?'双方向同期を再開':'取り込んで双方向同期',{onclick:()=>{
@@ -595,6 +645,7 @@ export function googleBoard(root,visible){
    }
   });
  }
+ window.addEventListener('tt-google-moved',()=>{if(!busy&&!editing){pick.replaceChildren();rows=[];filter.value='';completed=false;draw();controls()}});
  const tick=()=>{if(!document.hidden&&navigator.onLine&&visible()&&api&&!busy&&!editing&&!body.contains(document.activeElement))load(true)};
  window.addEventListener('online',tick);document.addEventListener('visibilitychange',tick);
  setInterval(tick,60000);controls();return tick;

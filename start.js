@@ -113,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc43';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc44';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -201,7 +201,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc43').then(m=>{
+   import('./task-link.js?v=rc44').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -211,6 +211,7 @@ window.TTStart=(()=>{
    selecting=false;selected.clear();key='';limit=pageSize;
    configureTasks();refresh();
   }
+  window.addEventListener('tt-google-moved',()=>{key='';switchSource(true)});
   function binding(n){
    try{return JSON.parse(TTStorage.getItem('googleAuto:'+n.id)||'null')?.listId||''}catch{return ''}
   }

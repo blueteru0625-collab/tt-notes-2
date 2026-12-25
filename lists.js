@@ -315,8 +315,8 @@ function init(h){
    const size=el('select');size.id='list-text-size';size.setAttribute('aria-label','行の文字サイズ');for(const value of [0,12,16,18,20,23,26,28,32,40,48,60,72]){const o=el('option',value?value+'px':'標準');o.value=String(value);size.append(o);}size.onchange=()=>format('size',Number(size.value)||23);formatBar.append(size);
    for(const [key,label] of [['color','文字色'],['highlight','背景色']]){const group=el('label',label),field=el('input');field.type='color';field.id='list-text-'+key;field.setAttribute('aria-label',label);field.onchange=()=>format(key,field.value);group.append(field);formatBar.append(group);if(key==='highlight')formatBar.append(button('背景解除',()=>format('highlight','')));}
    for(const [key,label,name] of [['bold','B','太字'],['italic','I','斜体'],['underline','U','下線']]){const b=button(label,()=>format(key,b.getAttribute('aria-pressed')!=='true'));b.id='list-text-'+key;b.className='text-format '+key;b.setAttribute('aria-label',name);formatBar.append(b);}
-   const normal=button('通常ページ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('外部連携',async()=>{
-     try{const tasks=await import('./task-link.js?v=rc43');tasks.open(h)}
+   const normal=button('通常ページ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('移動・連携',async()=>{
+     try{const tasks=await import('./task-link.js?v=rc44');tasks.open(h)}
      catch(e){h.notify('ToDo連携を開けません。'+e.message)}
    });
    sync.id='task-link-button';formatBar.prepend(sync);formatBar.append(normal);$('input-dock')?.append(formatBar);
@@ -324,8 +324,8 @@ function init(h){
   formatBar.hidden=!canEdit();if(!canEdit())return;
   const parent=globalThis.TTWideToolbar?.active()?$('wide-mode-tools'):$('input-dock');if(parent&&formatBar.parentElement!==parent)parent.append(formatBar);
   const normal=$('list-normal-page');normal.before(lines);
-  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc43').then(m=>m.displayAuto(h)).catch(()=>{});
-  else $('task-link-button').textContent='外部連携';
+  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc44').then(m=>m.displayAuto(h)).catch(()=>{});
+  else $('task-link-button').textContent='移動・連携';
   $('task-link-button').hidden=listKind(h.current())!=='todo';refreshFormat();
  }
  function refreshFormat(){
