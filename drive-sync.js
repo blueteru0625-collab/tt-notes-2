@@ -126,7 +126,7 @@
  function calendarPublish(value,options={}){
   const run=async()=>{
    const slot=options.slot==='delta'?'delta':'current',remote=await calendarLatest('',true,slot);
-   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc50');
+   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc51');
    const decision=calendarPublishDecision(value,remote,options);
    if(decision!=='publish')return {...remote,stale:decision==='stale'};
    const row=await append(C.envelope('calendar',slot,value,calendarHeads(slot)));

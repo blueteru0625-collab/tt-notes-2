@@ -1,5 +1,5 @@
 (()=>{
- async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc50');return window.TTMigration}
+ async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc51');return window.TTMigration}
  const D=window.TTDrive,S=window.TTStorage;
  const button=document.createElement('button');button.type='button';button.className='outline-btn tt-drive-open';button.textContent='Drive設定';button.title='Google Drive接続・移行・バックアップ';
  let startButton,summary,manual;

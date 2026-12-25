@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+await import('../start.js');
+const {reorderTabs,folderGroups}=TTStart;
+const ids=['','__none__','a','b','c'];
+const right=reorderTabs(ids,'a','c',true);
+assert.deepEqual(right,['','__none__','b','c','a']);
+assert.deepEqual(reorderTabs(right,'a','b',false),ids);
+assert.deepEqual(reorderTabs(ids,'a','missing',true),ids);
+const colors=new Map([['a',0],['b',145]]);
+const groups=folderGroups([['','All'],['a','renamed'],['b','two'],['d','new']],[{folderId:'a'}],right,colors);
+assert.deepEqual(groups.map(g=>g.id),['','b','a','d']);
+assert.equal(groups[2].hue,0);
+assert.equal(groups[2].count,1);
+console.log('PASS custom folder colors and reordering');
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../start.js',import.meta.url),'utf8');
+const listeners={},calls=[];
+const win={addEventListener(k,f){listeners[k]=f}};
+const screen={...win,hidden:false},card={isConnected:true,dataset:{note:'N'},closest:s=>s==='.tab-grip'?null:card,setPointerCapture(){},classList:{add(){},remove(){}},querySelector(){}};
+const chip={dataset:{folder:'b'},classList:card.classList,getBoundingClientRect:()=>({width:50,left:0})};
+const env={window:win,screen,track:{contains:t=>t===chip,getBoundingClientRect:()=>({top:0,bottom:40,left:0,right:300})},grid:{contains:t=>t===card},folderBar:{hidden:false},opening:false,document:{body:{append(){}},elementFromPoint:()=>({closest:()=>chip})},h:{notes:()=>[{id:'N',folderId:'a'}],batch:(...args)=>calls.push(args)},run:(b,f)=>f(),refresh(){},key:'',requestAnimationFrame:()=>1,cancelAnimationFrame(){},el:()=>({style:{},remove(){}})};
+new Function(...Object.keys(env),src.slice(src.indexOf('  let drag=null,blockUntil'),src.indexOf('  function showFolders(')))(...Object.values(env));
+const event={pointerId:1,button:0,isPrimary:true,pointerType:'mouse',clientX:120,clientY:160,target:card};
+for(const dest of ['b','a','','__none__']){
+ chip.dataset.folder=dest;
+ listeners.pointerdown(event);listeners.pointermove({...event,clientY:20});listeners.pointerup({...event,clientY:20});
+}
+assert.deepEqual(calls,[[['N'],'move','b'],[['N'],'move','']]);
+console.log('PASS note drops, unclassified and invalid targets');
