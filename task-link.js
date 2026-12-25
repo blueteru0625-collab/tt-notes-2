@@ -59,6 +59,21 @@ export function adapter(ms,token){
  return {
   lists:async()=> (await all(ms?graph:tasks+'/users/@me/lists?maxResults=100')).map(x=>({id:x.id,name:ms?x.displayName:x.title})),
   read:async id=>(await all(endpoint(id)+(ms?'?$top=100':'?maxResults=100&showCompleted=true&showHidden=true&showDeleted=false'))).filter(x=>!x.deleted).map(unpack),
+  async board(id){
+   const items=await all(endpoint(id)+'?maxResults=100&showCompleted=true&showHidden=false&showDeleted=false&showAssigned=true');
+   return items.filter(x=>!x.deleted&&!x.hidden).map(x=>({...unpack(x),notes:x.notes||'',parent:x.parent||''}));
+  },
+  async writeBoard(id,patch,t){
+   const path=endpoint(id)+(t?'/'+encode(t.id):''),body={};
+   if(t&&!t.etag)throw Error('更新情報を取得できません。再読み込みしてください。');
+   if(patch.text!==undefined&&patch.text!==t?.text)body.title=patch.text;
+   if(patch.notes!==undefined&&patch.notes!==(t?.notes||''))body.notes=patch.notes;
+   if(patch.due!==undefined&&patch.due!==(t?.due||''))body.due=patch.due?patch.due+'T00:00:00.000Z':null;
+   if(patch.done!==undefined){body.status=patch.done?'completed':'needsAction';if(!patch.done)body.completed=null}
+   if(!Object.keys(body).length)return;
+   if(t&&(await request(path)).etag!==t.etag)throw Error('Google側で変更されています。最新の内容を確認してください。');
+   await request(path,t?'PATCH':'POST',body,t?.etag);
+  },
   async send(id,t,prev){
    const path=endpoint(id)+(prev?'/'+encode(prev.id):'');
    if(t.text.length>(ms?255:1024))throw Error('項目名が長すぎます。短くして再比較してください。');
@@ -224,7 +239,7 @@ export function displayAuto(h){
  if(!b||!id)return;
  const s=sessions.get(id);
  const msg=s?.msg||(TTStorage.getItem(autoKey(id))?'要再接続':'');
- b.textContent='ToDo連携'+(msg?' · '+msg:'');
+ b.textContent=msg?'Google · '+msg:'外部連携';
  b.title=s?s.name+' '+msg:'Google Tasks / Microsoft To Do';
 }
 function stopAuto(id){
@@ -434,4 +449,153 @@ export function open(h){
   if(navigator.locks?.request)await navigator.locks.request('ttnotes2-task-link',sync);else await sync();
  });
  dialog.showModal();
+}
+
+// Keep the live Google view separate from the editable local paper copies.
+export function googleSections(rows,query=''){
+ const q=query.trim().normalize('NFKC').toLowerCase();
+ const match=t=>!q||[t.text,t.notes,t.due].join(' ').normalize('NFKC').toLowerCase().includes(q);
+ const active=rows.filter(t=>!t.done),ids=new Set(active.map(t=>t.id)),children=new Map();
+ for(const t of active)if(t.parent&&ids.has(t.parent)){
+  if(!children.has(t.parent))children.set(t.parent,[]);
+  children.get(t.parent).push(t);
+ }
+ const ordered=[],seen=new Set();
+ function visit(t,depth){
+  if(seen.has(t.id))return;
+  seen.add(t.id);
+  if(match(t))ordered.push({...t,depth});
+  for(const sub of children.get(t.id)||[])visit(sub,depth+1);
+ }
+ for(const t of active)if(!ids.has(t.parent))visit(t,0);
+ for(const t of active)visit(t,0);
+ return [ordered,rows.filter(t=>t.done&&match(t))];
+}
+export function googleBoard(root,visible){
+ const bar=add(root,'div',null,{className:'gt-actions'});
+ const btn=(p,label,fn)=>add(p,'button',label,{type:'button',onclick:fn});
+ const connect=btn(bar,'Google Tasks に接続',login);
+ const pick=add(bar,'select',null,{ariaLabel:'Googleのリスト',hidden:true});
+ const reload=btn(bar,'更新',()=>load(true));
+ const change=btn(bar,'表示を終了',()=>{api=null;filter.value='';completed=false;pick.replaceChildren();rows=[];draw();state('Google表示を終了しました。連携メモの自動同期は各メモで設定できます。');controls()});
+
+ const msg=add(root,'p','Googleのリストを直接表示します。単独ToDoは送信されません。',{role:'status',className:'gt-message'});
+ const actions=add(root,'div',null,{className:'gt-actions'});
+ const create=btn(actions,'＋ タスクを追加',()=>edit());
+ const filter=add(actions,'input',null,{type:'search',placeholder:'タスク・詳細を検索',ariaLabel:'タスクを検索'});
+ filter.oninput=draw;
+ const body=add(root,'div',null,{className:'gt-body'});
+ let api=null,rows=[],busy=false,editing=false,completed=false,stale=false;
+ function state(text){msg.textContent=text}
+ function controls(){
+  connect.hidden=!!api;pick.hidden=reload.hidden=change.hidden=!api;
+  actions.hidden=!api||!pick.value;
+  for(const b of [connect,pick,reload,change,create])b.disabled=busy||editing;
+  create.disabled=busy||editing||stale;
+  body.inert=busy||editing||stale;
+ }
+ async function guard(work){
+  if(busy)return;
+  busy=true;controls();
+  try{await work()}catch(e){
+   if(e.message.includes('再接続')){api=null;filter.value='';pick.replaceChildren();rows=[];draw()}
+   if(api)stale=true;
+   state(e.message+(stale&&api?' 「更新」で最新の状態を確認してください。':''));
+  }finally{busy=false;controls()}
+ }
+ function login(){
+  guard(async()=>{
+   if(offline())throw Error('オンラインで接続してください。');
+   state('Google アカウントを確認中…');
+   const next=adapter(false,await googleLogin(window.TTDrive?.state()?.clientId));
+   api=next;await read(true);
+  });
+ }
+ async function read(lists){
+  state('Google Tasks を更新中…');
+  if(lists){
+   const choices=await api.lists(),previous=pick.value||TTStorage.getItem('googleBoardList');
+   pick.replaceChildren();
+   for(const l of choices)add(pick,'option',l.name,{value:l.id});
+   if(choices.some(l=>l.id===previous))pick.value=previous;
+   if(previous!==pick.value){rows=[];draw()}
+  }
+  if(!pick.value){state('Googleにリストがありません。');return}
+  rows=await api.board(pick.value);stale=false;draw();
+  state('未完了 '+rows.filter(t=>!t.done).length+' 件　·　'+new Date().toLocaleTimeString('ja-JP')+' 更新');
+ }
+ function load(lists=false){
+  if(api&&!editing&&visible())return guard(()=>read(lists));
+ }
+ pick.onchange=()=>{
+  TTStorage.setItem('googleBoardList',pick.value);
+  rows=[];stale=true;filter.value='';completed=false;draw();load();
+ };
+ function draw(){
+  body.replaceChildren();
+  const [active,done]=googleSections(rows,filter.value);
+  function item(parent,t){
+   const row=add(parent,'div',null,{className:'gt-row'+(t.done?' gt-done':'')});
+   row.style.marginInlineStart=Math.min(t.depth||0,3)*16+'px';
+   const check=btn(row,t.done?'✓':'',()=>save(t,{done:!t.done}));
+   check.className='gt-check';check.setAttribute('aria-label',(t.done?'未完了に戻す ':'完了にする ')+t.text);
+   const title=btn(row,'',()=>edit(t));title.className='gt-task';
+   add(title,'span',t.text||'（無題）');
+   if(t.notes)add(title,'small',t.notes);
+   if(t.due)add(title,'time',t.due.replaceAll('-','/'));
+  }
+  if(!active.length&&api&&pick.value&&!stale)add(body,'p',filter.value?'該当する未完了タスクはありません':'未完了タスクはありません');
+  for(const t of active)item(body,t);
+  if(done.length){
+   const fold=add(body,'details',null,{open:completed||!!filter.value});
+   add(fold,'summary','完了済み（'+done.length+'）');
+   let rendered=false;
+   const expand=()=>{if(fold.open&&!rendered){rendered=true;for(const t of done)item(fold,t)}};
+   fold.ontoggle=()=>{if(fold.isConnected){completed=fold.open;expand()}};expand();
+  }
+ }
+ function edit(t){
+  if(busy||editing||stale)return;
+  editing=true;controls();
+  const box=add(document.body,'dialog',null,{className:'gt-edit'});
+  add(box,'h3',t?'タスクを編集':'タスクを追加');
+  add(box,'p','Google Tasks ／ '+pick.selectedOptions[0].text);
+  const form=add(box,'form');
+  const input=add(form,'input',null,{placeholder:'タスク名',ariaLabel:'タスク名',required:true,maxLength:1024,value:t?.text||''});
+  const notes=add(form,'textarea',null,{placeholder:'詳細',ariaLabel:'詳細',maxLength:8192,rows:4,value:t?.notes||''});
+  const label=add(form,'label','期限 ');
+  const due=add(label,'input',null,{type:'date',value:t?.due||''});
+  const line=add(form,'div',null,{className:'gt-actions'});
+  btn(line,'キャンセル',()=>box.close());
+  add(line,'button','Googleに保存',{type:'submit'});
+  box.onclose=()=>{editing=false;box.remove();controls()};
+  form.onsubmit=e=>{
+   e.preventDefault();if(!input.value.trim()){input.focus();return}
+   const patch={text:input.value.trim(),notes:notes.value,due:due.value};
+   save(t,patch,box);
+  };
+  box.showModal();input.focus();
+ }
+ function save(t,patch,box){
+  return guard(async()=>{
+   if(box){box.querySelector('form').inert=true;box.oncancel=e=>e.preventDefault()}
+   state('Google に保存中…');
+   try{
+    const id=pick.value;
+    const go=()=>api.writeBoard(id,patch,t);
+    if(navigator.locks?.request)await navigator.locks.request('ttnotes2-task-link',go);else await go();
+    box?.close();stale=true;await read(false);
+   }catch(e){
+    if(box?.open){
+     box.querySelector('form').inert=false;box.oncancel=null;
+     box.querySelector('p').textContent=e.message+' 保存状況を確認してください。';
+     box.querySelector('[type=submit]').disabled=true;
+    }
+    throw e;
+   }
+  });
+ }
+ const tick=()=>{if(!document.hidden&&navigator.onLine&&visible()&&api&&!busy&&!editing&&!body.contains(document.activeElement))load(true)};
+ window.addEventListener('online',tick);document.addEventListener('visibilitychange',tick);
+ setInterval(tick,60000);controls();return tick;
 }

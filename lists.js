@@ -315,17 +315,17 @@ function init(h){
    const size=el('select');size.id='list-text-size';size.setAttribute('aria-label','行の文字サイズ');for(const value of [0,12,16,18,20,23,26,28,32,40,48,60,72]){const o=el('option',value?value+'px':'標準');o.value=String(value);size.append(o);}size.onchange=()=>format('size',Number(size.value)||23);formatBar.append(size);
    for(const [key,label] of [['color','文字色'],['highlight','背景色']]){const group=el('label',label),field=el('input');field.type='color';field.id='list-text-'+key;field.setAttribute('aria-label',label);field.onchange=()=>format(key,field.value);group.append(field);formatBar.append(group);if(key==='highlight')formatBar.append(button('背景解除',()=>format('highlight','')));}
    for(const [key,label,name] of [['bold','B','太字'],['italic','I','斜体'],['underline','U','下線']]){const b=button(label,()=>format(key,b.getAttribute('aria-pressed')!=='true'));b.id='list-text-'+key;b.className='text-format '+key;b.setAttribute('aria-label',name);formatBar.append(b);}
-   const normal=button('通常ﾍﾟｰｼﾞ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('ToDo連携',async()=>{
-     try{const tasks=await import('./task-link.js?v=rc42');tasks.open(h)}
+   const normal=button('通常ページ',normalPage);normal.id='list-normal-page';normal.title='通常ページに戻す';const sync=button('外部連携',async()=>{
+     try{const tasks=await import('./task-link.js?v=rc43');tasks.open(h)}
      catch(e){h.notify('ToDo連携を開けません。'+e.message)}
    });
-   sync.id='task-link-button';formatBar.append(normal,sync);$('input-dock')?.append(formatBar);
+   sync.id='task-link-button';formatBar.prepend(sync);formatBar.append(normal);$('input-dock')?.append(formatBar);
   }
   formatBar.hidden=!canEdit();if(!canEdit())return;
   const parent=globalThis.TTWideToolbar?.active()?$('wide-mode-tools'):$('input-dock');if(parent&&formatBar.parentElement!==parent)parent.append(formatBar);
   const normal=$('list-normal-page');normal.before(lines);
-  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc42').then(m=>m.displayAuto(h)).catch(()=>{});
-  else $('task-link-button').textContent='ToDo連携';
+  if(window.TTStorage?.getItem('googleAuto:'+h.current()?.id))import('./task-link.js?v=rc43').then(m=>m.displayAuto(h)).catch(()=>{});
+  else $('task-link-button').textContent='外部連携';
   $('task-link-button').hidden=listKind(h.current())!=='todo';refreshFormat();
  }
  function refreshFormat(){
@@ -423,7 +423,7 @@ function init(h){
 
    const inherited=items.find(x=>x.id===afterId)?.style;const item={id:h.uid(),text:'',done:false,...(inherited?{style:{...inherited}}:{}),noCheck:shopping&&noCheck,parentId,date:'',due:'',priority:false,handwriting:true,ink:[],pageId:page.id,sheetY:y};insert(items,item,parentId,anchor||afterId);migrateOverflow(n,()=>h.uid());n.pageIndex=Math.max(0,n.pages.findIndex(p=>p.id===item.pageId));h.afterListDelete?.(before);save();render('todo');h.refresh();if(afterId){const field=panel.querySelector('[data-item="'+item.id+'"] .todo-paper-text');field?.focus({preventScroll:true});}
   };
-  if(shopping)head.append(button('＋項目',()=>add()));head.append(more);if(!shopping){menu.append(button('複数項目を一括設定',editSelected),button('期限一括',()=>bulkDue()),button('背景色一括',editColors),button(n.todoOptions.hidePriority?'☆マークを表示':'☆マークを非表示',()=>{n.todoOptions.hidePriority=!n.todoOptions.hidePriority;save();render('todo');}),button('取込',importTodo));if(!items.length)menu.append(button('最初の行を追加',()=>add()));}menu.addEventListener('click',()=>{more.open=false;});
+  const newRow=button('＋ 項目',()=>add());newRow.className='todo-new-item';newRow.title='末尾に項目を追加';head.append(newRow,more);if(!shopping){menu.append(button('複数項目を一括設定',editSelected),button('期限をまとめて設定',()=>bulkDue()),button('階層の色を設定',editColors),button(n.todoOptions.hidePriority?'☆マークを表示':'☆マークを非表示',()=>{n.todoOptions.hidePriority=!n.todoOptions.hidePriority;save();render('todo');}),button('別のToDoから取り込む',importTodo));}menu.addEventListener('click',()=>{more.open=false;});
   for(const item of items.filter(x=>x.pageId===p.id)){
    const level=depth(items,item),row=el('article',null,'todo-paper-row'+(item.done?' completed':''));row.classList.toggle('todo-priority-active',!!item.priority);if(!shopping&&n.todoOptions.colors[level])row.style.setProperty('--todo-level-bg',n.todoOptions.colors[level]);row.classList.toggle('list-text-row',!!item.noCheck);row.dataset.level=String(level);row.dataset.sheetY=String(item.sheetY);row.style.top=item.sheetY+'px';row.style.left=(20+level*12)+'px';row.style.width=(h.geometry().w-40-level*12)+'px';
    const check=el('input');check.type='checkbox';check.checked=item.done;check.disabled=!canEdit();if(item.noCheck){check.style.visibility='hidden';check.disabled=true;check.tabIndex=-1;check.setAttribute('aria-hidden','true');}check.setAttribute('aria-label','完了');check.onchange=()=>{item.done=check.checked;row.classList.toggle('completed',item.done);applyStyle(text,item);save();};

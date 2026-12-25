@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {adapter,googleSections} from '../task-link.js';
+globalThis.window=globalThis;
+Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true});
+const web=adapter(false,'test');
+const requests=[];
+const parent={id:'p',title:'親',etag:'v1',notes:'確認',due:'2026-12-25T00:00:00Z'};
+const responses=[{items:[{id:'A',title:'仕事'}],nextPageToken:'b'},{items:[{id:'B',title:'個人'}]},
+ {items:[parent,{id:'x',title:'old',hidden:true},{id:'z',deleted:true},{id:'d',title:'済',status:'completed'}],nextPageToken:'next'},
+ {items:[{id:'s',title:'子',parent:'p'},{id:'o',title:'別'}]},parent,{},parent,{}, {},{...parent,etag:'changed'}];
+globalThis.fetch=async(url,opt)=>{requests.push([url,opt]);return Response.json(responses.shift())};
+assert.deepEqual((await web.lists()).map(x=>x.name),['仕事','個人']);
+const rows=await web.board('A');
+assert.equal(rows.length,4);
+assert.ok(requests[3][0].includes('/lists/A/tasks?')&&requests[3][0].includes('pageToken=next'));
+const [active,done]=googleSections(rows);
+assert.deepEqual(active.map(x=>[x.id,x.depth]),[['p',0],['s',1],['o',0]]);
+assert.equal(done[0].id,'d');
+assert.equal(googleSections(rows,'確認')[0].length,1);
+await web.writeBoard('A',{done:true},active[0]);
+assert.deepEqual(JSON.parse(requests.at(-1)[1].body),{status:'completed'});
+assert.equal(requests.at(-1)[1].headers['If-Match'],'v1');
+await web.writeBoard('A',{notes:'更新',due:''},active[0]);
+assert.deepEqual(JSON.parse(requests.at(-1)[1].body),{notes:'更新',due:null});
+await web.writeBoard('B',{text:'新規'});
+assert.ok(requests.at(-1)[0].endsWith('/lists/B/tasks'));
+assert.equal(requests.at(-1)[1].method,'POST');
+await assert.rejects(web.writeBoard('A',{text:'競合'},active[0]),/変更/);
+assert.equal(requests.at(-1)[1].method,'GET');
+console.log('PASS Google Tasks lists, pages, groups, partial writes and conflicts');

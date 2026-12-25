@@ -113,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc42';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc43';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -162,7 +162,7 @@ window.TTStart=(()=>{
   const pairMenu=el('details','start-pair-menu'),pairSummary=el('summary','','横並び'),pairOptions=el('div','start-pair-options');pairMenu.append(pairSummary,pairOptions);
   const selectedPair=button('選択した2件を横並び',()=>{pairMenu.open=false;run(selectedPair,()=>h.pair?.([...selected]));});selectedPair.disabled=true;
   const choosePair=button('メモを2件指定して横並び',()=>{pairMenu.open=false;h.choosePair?.();});
-  const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=orderNotes(h.notes()).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
+  const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=orderNotes(h.notes().filter(n=>currentTab!=='todo'||noteKind(n)==='todo'&&!binding(n))).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
   for(const field of [kind,days,sort])field.onchange=()=>{limit=pageSize;refresh();};
   const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields,folderToggle,folderPicker);actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
   const keyboardHelp=window.TTStylus?.keyboardHelp();if(keyboardHelp)header.append(keyboardHelp);
@@ -180,6 +180,53 @@ window.TTStart=(()=>{
   library.append(header,status,grid,more);screen.append(sidebar,library);
   document.getElementById('app').append(screen);
   let currentTab='all',calendarMode=false;
+  const taskTabs=el('div','task-source-tabs'),board=el('section','gt-board'),linked=el('section','gt-linked');
+  const googleTab=button('Google Task 連携 ToDo',()=>switchSource(true));
+  const localTab=button('TT_Note 単独 ToDo',()=>switchSource(false));
+  taskTabs.setAttribute('role','group');taskTabs.setAttribute('aria-label','ToDoの種類');
+  taskTabs.append(googleTab,localTab);taskTabs.hidden=board.hidden=linked.hidden=true;
+  headingRow.after(taskTabs);header.after(board,linked);
+  let googleView=TTStorage.getItem('taskSource')!=='local',tick=null,loading=false;
+  const visibleGoogle=()=>currentTab==='todo'&&googleView&&!screen.hidden;
+  function configureTasks(){
+   const todo=currentTab==='todo',live=todo&&googleView;
+   library.classList.toggle('google-tasks-view',live);
+   taskTabs.hidden=!todo;board.hidden=!live;linked.hidden=true;
+   googleTab.setAttribute('aria-pressed',String(googleView));
+   localTab.setAttribute('aria-pressed',String(!googleView));
+   typeCreate.hidden=currentTab==='all'||live;
+   typeCreate.textContent=todo?'＋ 単独ToDo':'＋新規';
+   if(todo)typeCreate.setAttribute('aria-label','単独ToDoを新規作成');
+   if(!live)return;
+   if(tick){tick();return}
+   if(loading)return;
+   loading=true;board.textContent='読み込み中…';
+   import('./task-link.js?v=rc43').then(m=>{
+    board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
+   }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
+  }
+  function switchSource(value){
+   if(googleView===value)return;
+   googleView=value;TTStorage.setItem('taskSource',value?'google':'local');
+   selecting=false;selected.clear();key='';limit=pageSize;
+   configureTasks();refresh();
+  }
+  function binding(n){
+   try{return JSON.parse(TTStorage.getItem('googleAuto:'+n.id)||'null')?.listId||''}catch{return ''}
+  }
+  function renderLinked(){
+   const notes=orderNotes(h.notes().filter(n=>noteKind(n)==='todo'&&binding(n)));
+   linked.hidden=!notes.length;
+   const signature=JSON.stringify(notes.map(n=>[n.id,n.title,n.updatedAt,binding(n)]));
+   if(linked.dataset.key===signature)return;
+   linked.dataset.key=signature;linked.replaceChildren();
+   if(!notes.length)return;
+   linked.append(el('h3','','この端末で連携設定したメモ'));
+   for(const n of notes){
+    const link=button(h.title(n),()=>run(link,()=>h.open(n.id)));
+    linked.append(link);
+   }
+  }
   const calendarPanel=el('section','calendar-library');
   library.append(calendarPanel);calendarPanel.hidden=true;
   library.id='start-list-panel';library.setAttribute('role','tabpanel');
@@ -200,7 +247,7 @@ window.TTStart=(()=>{
    headingCreate.hidden=id!=='all';typeCreate.hidden=id==='all';typeCreate.setAttribute('aria-label','新規'+noteKinds.find(([name])=>name===id)[2]);
    search.placeholder=(id==='all'?'Note':noteKinds.find(([name])=>name===id)[2])+'名で検索';
    search.setAttribute('aria-label',search.placeholder);kind.hidden=id!=='all';kind.value='';search.value='';
-   calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false;globalCreate.open=false;headingCreate.open=false;
+   configureTasks();calendarPanel.hidden=!calendarMode;fields.open=false;pairMenu.open=false;globalCreate.open=false;headingCreate.open=false;
    selecting=false;selected.clear();limit=pageSize;key='';refresh();
   }
   function addLatest(target,n,latest){
@@ -305,12 +352,13 @@ window.TTStart=(()=>{
   function refresh(){
    if(screen.hidden)return;
    if(calendarMode)return renderCalendars();
+   if(visibleGoogle()){stopPreviews();grid.replaceChildren();key='';return renderLinked()}
    const query=search.value.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),device=h.device(),cloud=h.cloud();
    const folderValue=folder.value,folderItems=[['','すべてのフォルダ'],['__none__','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])];
    const manageFolders=el('optgroup'),visibleFolders=el('optgroup');manageFolders.label='フォルダの管理';visibleFolders.label='表示するフォルダ';
    fill(manageFolders,[[createFolderValue,'＋ 新しいフォルダを作成…']],'');fill(visibleFolders,folderItems,'');folder.replaceChildren(manageFolders,visibleFolders);
    selectedFolder=folderItems.some(([id])=>id===folderValue)?folderValue:'';folder.value=selectedFolder;folder.title=folderItems.find(([id])=>id===selectedFolder)[1];
-   const all=h.notes(),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
+   const all=h.notes().filter(n=>currentTab!=='todo'||!binding(n)),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
    selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
    const nextKey=JSON.stringify([[...latest],query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
@@ -335,7 +383,7 @@ window.TTStart=(()=>{
   let listScroll=0;
   function open(){
    screen.hidden=false;document.body.classList.add('start-screen-open');
-   refresh();screen.scrollTop=listScroll;heading.focus({preventScroll:true});
+   if(visibleGoogle())configureTasks();refresh();screen.scrollTop=listScroll;heading.focus({preventScroll:true});
   }
   function close(){
    if(screen.hidden)return;
