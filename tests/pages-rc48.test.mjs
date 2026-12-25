@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+await import('../start.js');
+const {pageSubset,combinePages}=TTStart;
+let seq=0;const uid=()=>String(++seq);
+const page=id=>({id,strokes:[{id:'ink',points:[[1,2,.5]]}],objects:[{id:'pic',asset:{id:'img',noteId:'src'}}],texts:[{id:'tt-notes-body',text:id,flowId:'flow',pageBreakBefore:'soft'}]});
+const src={pages:['a','b','c'].map(page),lists:{todo:[{id:'one',pageId:'b'},{id:'two',pageId:'c',parentId:'one'}],shopping:[{id:'z',pageId:'c'}]}};
+const before=JSON.stringify(src);
+const part=pageSubset(src,['c','a']);
+assert.deepEqual(part.pages.map(p=>p.id),['a','c']);
+assert.ok(part.pages.every(p=>p.texts[0].pageBreakBefore==='hard'));
+assert.equal(part.lists.todo[0].parentId,'');
+const dst={pages:['x','y'].map(page)};
+const inserted=combinePages(dst,[part,pageSubset(src,['a','b','c'])],1,uid);
+assert.equal(new Set(dst.pages.map(p=>p.id)).size,7);
+assert.equal(dst.pages.at(-1).texts[0].pageBreakBefore,'hard');
+assert.equal(dst.pages[4].texts[0].pageBreakBefore,'soft');
+assert.deepEqual(dst.pages.map(p=>p.texts[0].text),['x','a','c','a','b','c','y']);
+assert.equal(dst.lists.todo[2].parentId,dst.lists.todo[1].id);
+assert.equal(dst.lists.shopping[0].pageId,inserted[1].id);
+inserted[0].strokes[0].points[0][0]=8;inserted[0].objects[0].asset.noteId='other';
+assert.equal(JSON.stringify(src),before);
+assert.throws(()=>pageSubset(src,[]));
+assert.throws(()=>combinePages(dst,[part],10,uid));
+assert.throws(()=>combinePages({pages:Array(300)},[part],0,uid));
+for(const index of [0,1]){
+ const other={pages:[page('t')]};combinePages(other,[part],index,uid);
+ assert.equal(other.pages[index].texts[0].text,'a');
+}
+console.log('PASS extract, multi-merge, ink, objects, list links, boundaries, page limits');

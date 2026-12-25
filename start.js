@@ -113,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc47';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc48';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()));
@@ -173,7 +173,8 @@ window.TTStart=(()=>{
   const destination=el('select');destination.setAttribute('aria-label','移動先フォルダ');const moveButton=command('フォルダへ移動',()=>h.batch?.([...selected],'move',destination.value));
   const typeDestination=el('select');typeDestination.setAttribute('aria-label','変更後のNoteの種類');fill(typeDestination,[['note','メモ'],['todo','ToDo'],['shopping','チェックリスト']],'note');
   const typeButton=command('種類を変更',()=>h.classify?.([...selected],typeDestination.value));
-  selectedActions.append(selectionCount,duplicateButton,deleteButton,renameButton,destination,moveButton,typeDestination,typeButton);header.append(selectedActions);
+  const mergeButton=button('Noteを結合',()=>h.merge([...selected]));
+  selectedActions.append(selectionCount,mergeButton,duplicateButton,deleteButton,renameButton,destination,moveButton,typeDestination,typeButton);header.append(selectedActions);
 
   const status=el('p','start-status');status.setAttribute('role','status');
   const grid=el('div','start-grid'),more=el('button','secondary-small start-more','さらに表示');
@@ -202,7 +203,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc47').then(m=>{
+   import('./task-link.js?v=rc48').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -342,7 +343,7 @@ window.TTStart=(()=>{
    const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
    button.append(badges,preview,iconContent(el('strong','start-card-title'),noteKind(note),name),footer);
-   button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?'✓ 選択済':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
+   button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?([...selected].indexOf(note.id)+1)+' 番目':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
    if(visual){
     const item={page,preview:content,meeting:!!meeting,version:generation};
     if(observer){
@@ -361,7 +362,7 @@ window.TTStart=(()=>{
    fill(manageFolders,[[createFolderValue,'＋ 新しいフォルダを作成…']],'');fill(visibleFolders,folderItems,'');folder.replaceChildren(manageFolders,visibleFolders);
    selectedFolder=folderItems.some(([id])=>id===folderValue)?folderValue:'';folder.value=selectedFolder;folder.title=folderItems.find(([id])=>id===selectedFolder)[1];
    const all=h.notes().filter(n=>currentTab!=='todo'||!binding(n)),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
-   selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
+   selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));mergeButton.disabled=selected.size<2||opening;selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
    const nextKey=JSON.stringify([[...latest],query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
    if(nextKey===key)return;
@@ -450,5 +451,46 @@ window.TTStart=(()=>{
   }
   return [...changes,{...f,deleted:true,updatedAt:stamp}];
  }
- return {folderRemoval,meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
+ function pageSubset(n,ids){
+  const wanted=new Set(ids),pages=[],lists={};
+  for(const [i,p] of n.pages.entries())if(wanted.has(p.id)){
+   const copy=structuredClone(p);
+   if(!i||!wanted.has(n.pages[i-1].id))detachPage(copy);
+   pages.push(copy);
+  }
+  if(!pages.length||pages.length!==wanted.size)throw Error('ページを選び直してください');
+  for(const k of ['todo','shopping']){
+   const items=(n.lists?.[k]||[]).filter(t=>wanted.has(t.pageId||n.pages[0].id));
+   const keep=new Set(items.map(t=>t.id));
+   lists[k]=items.map(t=>({...t,pageId:t.pageId||n.pages[0].id,parentId:keep.has(t.parentId)?t.parentId:''}));
+  }
+  return {pages,lists};
+ }
+ function detachPage(p){
+  if(!p)return;
+  const body=p.texts?.find(t=>t.id==='tt-notes-body');
+  if(body)body.pageBreakBefore='hard';
+  p.listPageBreakBefore='hard';
+ }
+ function combinePages(dst,parts,index,uid){
+  if(index<0||index>dst.pages.length||!Number.isInteger(index))throw Error('挿入位置を確認してください');
+  if(dst.pages.length+parts.reduce((a,b)=>a+b.pages.length,0)>300)throw Error('1件につき300ページまでです');
+  detachPage(dst.pages[index]);
+  const added=[];
+  dst.lists||={};
+  for(const part of parts){
+   const copy=duplicate(part,dst.id,dst.title,uid,0);
+   added.push(...copy.pages);
+   for(const k of ['todo','shopping']){
+    const list=dst.lists[k]??=[];
+    list.push(...copy.lists[k]);
+    if(list.length>1000)throw Error('リストの項目が1000件を超えます');
+   }
+  }
+  dst.pages.splice(index,0,...added);dst.pageIndex=index;
+  const order=new Map(dst.pages.map((p,i)=>[p.id,i]));
+  for(const list of Object.values(dst.lists))list.sort((a,b)=>(order.get(a.pageId)||0)-(order.get(b.pageId)||0));
+  return added;
+ }
+ return {pageSubset,combinePages,folderRemoval,meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
 })();

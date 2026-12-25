@@ -1,8 +1,8 @@
-import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc47'
-import {draw,range,weeklyLayout} from './calendar.mjs?v=rc47'
-import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc47'
-import {attachPlannerEditor} from './planner-edit.mjs?v=rc47'
-import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc47'
+import {drawAxis,plannerDisplaySize,plannerAnchor,plannerZoom,plannerTextFactors,withPlannerText,plannerShiftPeriod,plannerSnapStep,drawMiniCalendar} from './planner-layout.mjs?v=rc48'
+import {draw,range,weeklyLayout} from './calendar.mjs?v=rc48'
+import {eventScale,setEventScale,paint,period,inspectEvent} from './outlook.mjs?v=rc48'
+import {attachPlannerEditor} from './planner-edit.mjs?v=rc48'
+import {chooseDriveICS,readDriveICS} from './planner-drive.mjs?v=rc48'
 const iso=d=>d.toISOString().slice(0,10),today=()=>iso(new Date(Date.now()+32400000))
 let t='W8',raw=today()
 export function openPlanner(api,write,initial,saved,action,bind,bridge){

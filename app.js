@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc47'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc48'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc47')
+      const mod=await import('./outlook.mjs?v=rc48')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc47')
+      const {openPlanner}=await import('./planner.mjs?v=rc48')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc47')
+      const {openCalendar}=await import('./calendar.mjs?v=rc48')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -1108,12 +1108,115 @@
     body.append(heading,select,message,go,cancel);dialog.append(body);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
   }
   function movePage(delta){if(drawing)return;finishSheetText();contentClipboard?.close();const n=current();if(!n)return;const from=n.pageIndex,to=from+delta;if(to<0||to>=n.pages.length)return;const [page]=n.pages.splice(from,1);n.pages.splice(to,0,page);n.pageIndex=to;scheduleSave(n);updatePageUI();renderPage();pageFlow?.reveal();}
-  function deletePage(){
-    if(drawing)return;finishSheetText();const n=current();if(!n||n.pages.length<2)return;
-    const dialog=document.createElement('dialog');dialog.className='page-delete-dialog';const title=document.createElement('h3');title.textContent='削除するページを選択';const grid=document.createElement('div');grid.className='page-delete-grid';const info=document.createElement('p');const selected=new Set([n.pages[n.pageIndex].id]);
-    const remove=document.createElement('button');remove.className='danger';const update=()=>{const numbers=n.pages.flatMap((p,i)=>selected.has(p.id)?[i+1]:[]);info.textContent=numbers.length?numbers.join('・')+'ページを選択中':'削除するページを選択してください';remove.textContent='選択した'+numbers.length+'ページを削除';remove.disabled=!numbers.length||numbers.length>=n.pages.length;for(const b of grid.children)b.setAttribute('aria-pressed',String(selected.has(b.dataset.pageId)));};
-    const cancel=document.createElement('button');cancel.textContent='キャンセル';cancel.onclick=()=>dialog.close();remove.onclick=()=>{const live=notes.get(n.id),index=live?.pages.findIndex(p=>selected.has(p.id)),count=live?.pages.filter(p=>selected.has(p.id)).length;if(!live||live.deleted||index<0||!count||count>=live.pages.length){toast('ページが変更されました。選び直してください');dialog.close();return;}contentClipboard?.close();live.pages=live.pages.filter(p=>!selected.has(p.id));for(const kind of ['todo','shopping'])if(live.lists?.[kind])live.lists[kind]=live.lists[kind].filter(x=>!selected.has(x.pageId));live.pageIndex=clip(index,0,live.pages.length-1);scheduleSave(live);dialog.close();if(current()?.id===live.id){pageFlow?.render(true);updatePageUI();renderPage();pageFlow?.reveal();}};
-    const buttons=document.createElement('div');buttons.className='action-row';buttons.append(cancel,remove);dialog.append(title,info,grid,buttons);dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
+  function organizePages(ids=null,preset="new"){
+    if(batchBusy||drawing)return;
+    if(!ids){finishSheetText(true);contentClipboard?.close()}
+    const sources=ids?ids.map(id=>notes.get(id)):[current()];
+    if(!sources.length||sources.some(n=>!n||n.deleted||n.kind==='folder'))return;
+    const n=sources[0],selected=new Set([n.pages[n.pageIndex||0].id]);
+    const el=(tag,text='')=>{const e=document.createElement(tag);e.textContent=text;return e};
+    const dialog=el('dialog'),grid=el('div'),info=el('p'),status=el('p'),buttons=el('div');
+    dialog.className='page-delete-dialog page-organizer';grid.className='page-delete-grid';buttons.className='action-row';
+    const select=(label,items)=>{const e=el('select');e.setAttribute('aria-label',label);for(const [id,t] of items)e.add(new Option(t,id));return e};
+    const mode=select('操作',ids?[['new','新しいNoteに結合'],['append','先頭のNoteに残りを結合']]:[['new','新しいNoteに抽出'],['append','別のNoteに挿入・結合'],['delete','選択ページを削除']]);
+    const targets=[...notes.values()].filter(t=>!t.deleted&&t.kind!=='folder'&&t.id!==n.id&&!hiddenHere.has(t.id)).sort((a,b)=>b.updatedAt-a.updatedAt);
+    const target=select('挿入先',targets.map(t=>[t.id,safeTitle(t)+'（'+t.pages.length+'ページ）']));
+    const folder=select('保存先',[['','未分類'],...folders().map(f=>[f.id,folderPath(f.id)])]);
+    folder.value=n.folderId||'';
+    const pos=select('挿入位置',[]),name=el('input');name.maxLength=140;name.setAttribute('aria-label','Note名');
+    name.value=uniqueTitle((ids?'結合 - ':'抽出 - ')+safeTitle(n));
+    const go=el('button'),cancel=el('button','キャンセル'),all=el('button','全選択'),none=el('button','選択解除');
+    let busy=false,expected;
+    const stamps=sources.map(t=>signature(t));
+    function positions(){
+     pos.replaceChildren();expected=notes.get(target.value);
+     if(!expected)return;
+     pos.add(new Option('末尾に結合',String(expected.pages.length)));
+     expected.pages.forEach((p,i)=>pos.add(new Option(i?i+'ページの後に挿入':'先頭に挿入',String(i))));
+     pos.dataset.stamp=signature(expected);
+    }
+    function update(){
+     const del=mode.value==='delete',fresh=mode.value==='new';
+     name.hidden=folder.hidden=!fresh;target.hidden=pos.hidden=!!ids||fresh||del;
+     const count=ids?sources.reduce((s,t)=>s+t.pages.length,0):selected.size;
+     info.textContent=ids?'結合順　'+sources.map((t,i)=>(i+1)+'. '+safeTitle(t)+'（'+t.pages.length+'ページ）').join(' → '):count+' / '+n.pages.length+' ページを選択中';
+     go.textContent=del?'削除する':fresh?(ids?'結合して作成':'抽出して作成'):ids?'先頭に選んだNoteの末尾に結合':'挿入する';
+     go.className=del?'danger':'primary-small';
+     go.disabled=!count||(del&&count===n.pages.length)||(!target.hidden&&!target.value);
+     status.textContent=del?'最低1ページは残してください。':!target.hidden&&!target.value?'挿入先のNoteがありません。':'元のページは残ります。録音・旧本文・ページに紐づかない添付は元のNoteに残ります。';
+     for(const b of grid.children)b.setAttribute('aria-pressed',String(selected.has(b.dataset.pageId)));
+    }
+    dialog.append(el('h3',ids?'Noteを結合':'ページの整理'),mode,info);
+    if(!ids)dialog.append(all,none,grid);
+    dialog.append(name,folder,target,pos,status,buttons);buttons.append(cancel,go);
+    cancel.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.oncancel=e=>{if(busy)e.preventDefault()};
+    all.onclick=()=>{for(const p of n.pages)selected.add(p.id);update()};none.onclick=()=>{selected.clear();update()};
+    mode.value=preset;mode.onchange=update;target.onchange=()=>{positions();update()};positions();
+    go.onclick=async()=>{
+     if(busy||batchBusy)return;
+     const del=mode.value==='delete',fresh=mode.value==='new',dest=fresh?null:ids||del?n:expected;
+     if(del&&!confirm('「'+safeTitle(n)+'」の '+n.pages.flatMap((p,i)=>selected.has(p.id)?[i+1]:[]).join('、')+' ページを削除しますか？'))return;
+     if(dest&&!del&&!confirm('「'+safeTitle(dest)+'」にページを追加しますか？'+(TTStorage.getItem('googleAuto:'+dest.id)?' このNoteはGoogle Tasksと連携中です。追加したToDoも送信される場合があります。':'')))return;
+     const staged=[];let saved=false;
+     busy=batchBusy=dialog.inert=true;syncAbort?.abort();
+     try{
+      await flushChanges();
+      const verify=()=>{
+       if(sources.some((t,i)=>notes.get(t.id)!==t||signature(t)!==stamps[i])||dest&&!ids&&!del&&(notes.get(dest.id)!==dest||signature(dest)!==pos.dataset.stamp))throw Error('Noteが更新されました。閉じて選び直してください');
+       if([...sources,dest].some(t=>t&&M.recordingNote()===t.id))throw Error('録音を停止してから操作してください');
+       if(fresh&&folder.value&&!folders().some(f=>f.id===folder.value))throw Error('保存先を選び直してください');
+      };
+      verify();
+      if(del){
+       const keep=n.pages.filter(p=>!selected.has(p.id)),index=n.pages.findIndex(p=>selected.has(p.id));
+       const part=TTStart.pageSubset(n,keep.map(p=>p.id));
+       await commitPageDraft(n,{...part,pageIndex:Math.min(index,keep.length-1)});saved=true;
+       pageFlow?.reveal();
+      }else{
+       if(fresh&&!name.value.trim())throw Error('Note名を入力してください');
+       const draft=fresh?newNote(name.value.trim()):deepCopy(dest);
+       if(fresh){draft.pages=[];draft.folderId=folder.value;draft.lastMode='ink'}
+       const parts=ids?sources.slice(fresh?0:1).map(t=>TTStart.pageSubset(t,t.pages.map(p=>p.id))):[TTStart.pageSubset(n,selected)];
+       const added=TTStart.combinePages(draft,parts,fresh?0:ids?draft.pages.length:Number(pos.value),uid);
+       const files=new Map();
+       async function copyAssets(obj){
+        if(!obj||typeof obj!=='object')return;
+        for(const key of Object.keys(obj)){
+         if(key==='points'||key==='strokes'||key==='texts')continue;
+         const v=obj[key];if(!v||typeof v!=='object')continue;
+         if(v.id&&v.noteId&&v.type&&v.name){
+          if(!files.has(v.id)){
+           status.textContent='添付をコピー中 '+(files.size+1)+'件目';
+           const asset=await M.storeFile(await M.file(v),v.name,v.kind,draft.id);
+           staged.push(asset);files.set(v.id,asset);
+          }
+          obj[key]=deepCopy(files.get(v.id));
+         }else await copyAssets(v);
+        }
+       }
+       await copyAssets(added);draft.attachments||=[];draft.attachments.push(...staged);
+       if(draft.attachments.length>1000)throw Error('添付が1000件を超えます');
+       verify();draft.updatedAt=Math.max(now(),(dest?.updatedAt||0)+1);
+       await dbWriteMany([draft]);
+       if(dest&&(notes.get(dest.id)!==dest||signature(dest)!==(ids?stamps[0]:pos.dataset.stamp))){
+        const live=notes.get(dest.id);
+        if(live)await dbWriteMany([live]);
+        throw Error('保存中に挿入先が変更されました。開き直してください');
+       }
+       saved=true;
+       notes.set(draft.id,draft);pendingSyncIds.add(draft.id);noteEditedHere(draft);requestSync(500);
+       if(dest?.id===activeId){pageFlow?.render(true);updatePageUI();renderPage();taskLists?.render(editingMode)}
+       renderList();startScreen?.refresh();
+      }
+      dialog.close();toast(del?'ページを削除しました':fresh?'新しいNoteを作成しました':'ページを追加しました');
+     }catch(e){
+      if(!saved)await Promise.allSettled(staged.map(a=>M.discardCalendarFile(a.id)));
+      status.textContent=saved?'保存済みです。一覧を開き直してください。':e.message;
+      if(saved)go.disabled=true;
+     }finally{busy=batchBusy=dialog.inert=false}
+    };
+    document.body.append(dialog);dialog.showModal();
+    if(ids){update();return}
     for(const [i,p] of n.pages.entries()){const b=document.createElement('button');b.dataset.pageId=p.id;b.textContent=(i+1)+'ページ · 読み込み中';b.onclick=()=>{if(selected.has(p.id))selected.delete(p.id);else selected.add(p.id);update();};grid.append(b);}update();
     (async()=>{for(const [i,p] of n.pages.entries()){if(!dialog.open)break;const button=grid.children[i];if(!button)break;try{const g=C.geometry(p.canvas),overflow=C.pageGeometry(p).h>g.h+1,images=await M?.pageImages(p);if(!dialog.open)break;const canvas=C.raster(p,{x:0,y:0,w:g.w,h:g.h},drawStroke,images,360);const ctx=canvas.getContext('2d'),scale=canvas.width/g.w;ctx.save();ctx.scale(scale,scale);ctx.font='20px sans-serif';ctx.fillStyle='#213a55';for(const kind of ['shopping','todo'])for(const item of n.lists?.[kind]||[])if(item.pageId===p.id)ctx.fillText((item.noCheck?'':item.done?'☑ ':'☐ ')+item.text,20,item.sheetY+28,g.w-40);ctx.restore();button.replaceChildren(canvas,document.createTextNode((i+1)+'ページ'+(overflow?'（用紙外に続きあり）':'')));}catch{button.textContent=(i+1)+'ページ · プレビュー取得不可';}await new Promise(resolve=>requestAnimationFrame(resolve));}})();
   }
@@ -2833,6 +2936,8 @@
     const menuChildren=[...panel.children];const blocks={};for(const [key,name] of [['manage','メモの整理'],['export','ファイルの取り込み・書き出し'],['view','表示・資料']]){const section=document.createElement('section');section.className='note-menu-group';const h=document.createElement('h3');h.textContent=name;section.append(h);panel.append(section);blocks[key]=section;}
     const handwriting=$('tab-handwriting');handwriting.className='secondary-small';handwriting.textContent='手書き認識';handwriting.setAttribute('aria-label','手書き認識を開く');blocks.view.append(handwriting);document.querySelector('.recognition-tabs').remove();
     for(const child of menuChildren){if(child.tagName==='H3'){child.remove();continue;}let group='view';if(child.matches('.move-folder')||['duplicate-note','delete-note'].includes(child.id))group='manage';else if(child.matches('.pdf-actions')||child.id==='export-png')group='export';blocks[group].append(child);}
+    const organize=document.createElement('button');organize.type='button';organize.textContent='ページの整理（抽出・挿入・削除）';
+    organize.onclick=()=>{$('note-actions').open=false;organizePages()};blocks.manage.prepend(organize);
     blocks.export.append($('export-bundle'));installFileTools(blocks.export,groups.storage);
     const attachments=$('media-details');if(attachments)blocks.view.append(attachments);const media=panel.querySelector('.media-tools');if(media)media.hidden=true;
   }
@@ -3139,12 +3244,13 @@
     const pageMenu=document.createElement('details');pageMenu.id='page-actions-menu';pageMenu.className='workspace-menu';
     const pageSummary=document.createElement('summary');pageSummary.textContent='ページ ▼';pageSummary.setAttribute('aria-label','ページの追加・削除・並べ替え');
     const pageOptions=document.createElement('div');pageOptions.className='workspace-menu-panel';
-    pageOptions.append($('add-page'));
+    const managePages=document.createElement('button');managePages.type='button';managePages.textContent='ページの整理・抽出';managePages.onclick=()=>organizePages();
+    pageOptions.append(managePages,$('add-page'));
     const plannerButton=document.createElement('button');plannerButton.type='button';plannerButton.textContent='カレンダー表示切替';plannerButton.onclick=()=>{pageMenu.open=false;openPlannerUI()};pageOptions.append(plannerButton)
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc47')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc48')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3288,7 +3394,7 @@
     $('finger-scroll').addEventListener('click',()=>{fingerScroll=!fingerScroll;try{window.TTStorage.setItem('tt_finger_scroll',String(fingerScroll));}catch{}touchScroll=null;$('finger-scroll').setAttribute('aria-pressed',String(fingerScroll));$('finger-scroll').textContent='1本指スクロール '+(fingerScroll?'ON':'OFF');updatePencilHint();});
     $('pen-only').addEventListener('change',()=>{try{window.TTStorage.setItem('tt_pen_only',String($('pen-only').checked));}catch{}touchScroll=null;updatePencilHint();});
     $('undo-btn').addEventListener('click',undoInk);$('redo-btn').addEventListener('click',redoInk);
-    $('prev-page').addEventListener('click',()=>switchPage(current().pageIndex-1));$('next-page').addEventListener('click',()=>switchPage(current().pageIndex+1));$('add-page').addEventListener('click',addPage);$('delete-page').addEventListener('click',deletePage);
+    $('prev-page').addEventListener('click',()=>switchPage(current().pageIndex-1));$('next-page').addEventListener('click',()=>switchPage(current().pageIndex+1));$('add-page').addEventListener('click',addPage);$('delete-page').addEventListener('click',()=>organizePages(null,'delete'));
     $('settings-btn').addEventListener('click',openGeneralSettings);$('close-settings').addEventListener('click',()=>$('settings-dialog').close());$('settings-dialog').addEventListener('click',e=>{if(e.target===$('settings-dialog'))$('settings-dialog').close()});
     $('export-json').addEventListener('click',exportBackup);$('import-btn').addEventListener('click',()=>$('import-file').click());$('import-file').addEventListener('change',async e=>{const f=e.target.files[0];if(f)await importBackup(f);e.target.value=''});
     const conflictsButton=document.createElement('button');conflictsButton.id='sync-conflicts';conflictsButton.className='secondary-small';conflictsButton.hidden=true;conflictsButton.onclick=showSyncConflicts;document.querySelector('#sidebar .sidebar-foot').prepend(conflictsButton);
@@ -3476,7 +3582,7 @@
     startScreen=window.TTStart.init({
       plannerPreview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc47');
+        const mod=await import('./planner.mjs?v=rc48');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -3490,7 +3596,7 @@
       device:()=>visible(lastEditedHere)?{id:lastEditedHere,edited:true}:{id:window.TTStorage.getItem('suminote_active')||'',edited:false},
       cloud:()=>cloudRecent,
       title:safeTitle,date:formatDate,open:selectNote,activeId:()=>activeId,classify:classifyNotes,returnToList:()=>button.click(),create:createNew,settings:openGeneralSettings,rename:renameNote,batch:(ids,action,folder)=>action==='duplicate'?duplicateSelectedNotes(ids):batchNotes(ids,action,folder),
-      preview:startPreview,notify:toast,folders,folderPath,manageFolders,createFolder:parentId=>openFolderEditor('',parentId),pair:ids=>noteReference?.openPair(ids),choosePair:()=>noteReference?.choosePair(),
+      preview:startPreview,merge:organizePages,notify:toast,folders,folderPath,manageFolders,createFolder:parentId=>openFolderEditor('',parentId),pair:ids=>noteReference?.openPair(ids),choosePair:()=>noteReference?.choosePair(),
     });
     const button=document.createElement('button');button.type='button';button.id='back-to-start';button.className='secondary-small';
     button.setAttribute('aria-label','スタート画面へ戻る');button.title='スタート画面へ戻る';
@@ -3896,7 +4002,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc47').then(mod=>{
+    void import('./outlook.mjs?v=rc48').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

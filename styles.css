@@ -1911,3 +1911,13 @@ dialog.pi-large{max-width:94vw;max-height:90dvh;padding:5px;border:0}
 .pi-large button{position:sticky;top:0;display:block}
 .pi-large img{display:block;max-width:none}
 @media(max-width:600px){.intake-menu summary,.intake-menu div button{font-size:12px;padding:7px 4px}.start-account button.tt-drive-open,.start-account button.secondary-small{font-size:11px;padding:4px 2px}.page-import header,.page-import footer{padding:6px;gap:4px}.page-import p{font-size:11px}}
+dialog.page-organizer{box-sizing:border-box;color:#213a55}
+.page-organizer::backdrop{background:#172c4566}
+.page-organizer h3,.page-organizer p{margin:6px 0;overflow-wrap:anywhere}
+.page-organizer p{font-size:13px;line-height:1.5}
+.page-organizer :is(select,input){box-sizing:border-box;padding:9px;width:100%;border:1px solid #becfdf;border-radius:7px;color:#213a55;background:#fff;font-size:16px;margin-block:4px}
+.page-organizer [hidden]{display:none!important}
+.page-organizer>.page-delete-grid{max-height:40dvh}
+.page-organizer>button{border:1px solid #c7d7e5;background:#eff5fb;color:#24567d;border-radius:6px;padding:6px 12px;margin:0 6px 5px 0}
+.page-organizer>.action-row{flex-wrap:wrap;position:sticky;bottom:-12px;background:white;padding:10px 0}
+.page-organizer .action-row button{padding:9px;border-radius:8px;min-height:40px}
