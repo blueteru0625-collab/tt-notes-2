@@ -1,5 +1,5 @@
 (()=>{
- async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc46');return window.TTMigration}
+ async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc47');return window.TTMigration}
  const D=window.TTDrive,S=window.TTStorage;
  const button=document.createElement('button');button.type='button';button.className='outline-btn tt-drive-open';button.textContent='Drive設定';button.title='Google Drive接続・移行・バックアップ';
  let startButton,summary,manual;
@@ -12,7 +12,7 @@
    manual.textContent=active?(quick?.textContent||'データ同期'):D.state().clientId?'再接続して同期':'Drive設定を開く';
    manual.disabled=!!quick?.disabled;
  }
- const host=document.querySelector('.top-actions')||document.body;host.prepend(button);function installStart(){const start=document.querySelector('.start-settings');if(!start)return false;const open=button.cloneNode(true);open.onclick=()=>button.click();startButton=open;start.parentElement.after(open);
+ const host=document.querySelector('.top-actions')||document.body;host.prepend(button);function installStart(){const start=document.querySelector('.start-settings');if(!start)return false;const open=button.cloneNode(true);open.onclick=()=>button.click();startButton=open;start.after(open);
  const card=document.createElement('section');card.className='tt-sync-summary';
  summary=document.createElement('div');summary.setAttribute('role','status');
  manual=document.createElement('button');manual.type='button';manual.className='secondary-small';

@@ -1884,3 +1884,30 @@ body.text-input-active .body-rich a[data-href]{pointer-events:auto}
 .gt-fast button{flex:none;background:#1456ad;color:white;border-color:#1456ad}
 .gt-board>textarea{width:100%;box-sizing:border-box;min-height:90px}
 @media(max-width:500px){#quick-note-switch span{font-size:0}#quick-note-switch span:after{content:'切替';font-size:11px}.gt-fast input{font-size:16px}}
+.start-screen .start-sidebar{gap:12px}
+.start-account{display:flex;align-items:stretch;gap:5px;flex-wrap:wrap}
+.start-account button.secondary-small,.start-account button.tt-drive-open{margin:0;min-width:0;min-height:34px;padding:5px 6px;font-size:12px;line-height:1.35;white-space:normal;flex:auto}
+.start-screen .start-actions{display:grid;gap:7px}
+.intake-menu summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;border:1px solid #c6d8e5;border-radius:8px;color:#234860;background:#f3f8fc;font:600 14px system-ui;padding:10px}
+.intake-menu summary::-webkit-details-marker{display:none}
+.intake-menu[open] summary span{transform:rotate(180deg)}
+.intake-menu div{display:grid;gap:4px;margin-top:5px}
+.intake-menu div button{width:100%;text-align:left;white-space:normal}
+dialog.page-import[open]{padding:0;display:flex;flex-direction:column;width:min(1080px,96vw);height:90dvh;max-height:95dvh;border:0;border-radius:14px;color:#213a55}
+.page-import::backdrop,.pi-large::backdrop{background:#10253999}
+.page-import header,.page-import footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px}
+.page-import footer span{margin-right:auto}
+.page-import p{margin:0 12px 10px;font-size:13px}
+.pi-grid{overflow:auto;flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));align-content:start;gap:12px;padding:12px;background:#edf3f8}
+.pi-grid article{background:white;border-radius:10px;padding:10px;min-width:0;border:1px solid #ccdae5}
+.pi-grid b{font-size:14px}
+.pi-grid .pi-zoom{display:block;padding:0;width:100%;background:#f6f8fa;border:0;cursor:zoom-in;margin:6px 0}
+.pi-grid img{width:100%;height:230px;object-fit:contain}
+.pi-grid .pi-skip img{opacity:.4}
+.page-import :is(input,select){box-sizing:border-box;padding:8px;border:1px solid #bacfdf;border-radius:6px;background:white;color:#213a55;max-width:100%;font-size:14px}
+.pi-grid :is(input,select){width:100%;margin-top:5px}
+.page-import header select{max-width:180px}
+dialog.pi-large{max-width:94vw;max-height:90dvh;padding:5px;border:0}
+.pi-large button{position:sticky;top:0;display:block}
+.pi-large img{display:block;max-width:none}
+@media(max-width:600px){.intake-menu summary,.intake-menu div button{font-size:12px;padding:7px 4px}.start-account button.tt-drive-open,.start-account button.secondary-small{font-size:11px;padding:4px 2px}.page-import header,.page-import footer{padding:6px;gap:4px}.page-import p{font-size:11px}}

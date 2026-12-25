@@ -3,9 +3,11 @@ window.TTFileIntake=(()=>{
  function open(files=[],receipt=null){
   const dialog=el('dialog'),title=el('h2','PDF・画像の取り込み'),body=el('div'),mode=el('select'),target=el('select'),message=el('p'),input=el('input'),next=el('button','ファイルを選んで取り込む'),cancel=el('button','閉じる');dialog.className='file-tools-dialog intake-dialog';body.className='dialog-body';mode.setAttribute('aria-label','取り込み方法');target.setAttribute('aria-label','取り込み先のメモ');input.type='file';input.multiple=true;input.accept='.pdf,application/pdf,image/*';input.hidden=true;
   for(const [value,text] of [['new-background','新規メモの背景資料'],['new-objects','新規メモの図挿入'],['existing-background','既存メモの背景資料'],['existing-objects','既存メモの図挿入']]){const o=el('option',text);o.value=value;mode.append(o);}
+  if(!receipt)mode.add(new Option('ページを振り分けて新規Noteを作成','group'),0);
   const notes=hooks.allNotes().sort((a,b)=>b.updatedAt-a.updatedAt);for(const n of notes){const o=el('option',n.title||'無題');o.value=n.id;target.append(o);}if(hooks.current())target.value=hooks.current().id;
   const refresh=()=>{target.hidden=!mode.value.startsWith('existing');next.textContent=files.length?'選択した'+files.length+'ファイルを取り込む':'ファイルを選んで取り込む';next.disabled=mode.value.startsWith('existing')&&!notes.length;};mode.onchange=refresh;refresh();
-  const importFiles=async selected=>{next.disabled=true;try{if(!selected.length)throw Error('PDF・画像を選択してください');if(mode.value.startsWith('new'))await hooks.createNew();else if(!await hooks.selectNote(target.value))throw Error('メモを開けませんでした');if(!hooks.current())throw Error('取り込み先のメモを開けませんでした');dialog.close();await window.SumiMedia.importFiles(selected,mode.value.endsWith('objects')?'objects':'background',async()=>{if(receipt){const cache=await caches.open(inbox),meta=await cache.match(receipt),paths=meta?(await meta.json()).files.map(x=>x.path):[];await Promise.all(paths.map(p=>cache.delete(p)));await cache.delete(receipt);}});}catch(e){message.textContent=e.message;next.disabled=false;}};
+  const importFiles=async selected=>{next.disabled=true;try{if(!selected.length)throw Error('PDF・画像を選択してください');if(mode.value==='group'){mode.disabled=cancel.disabled=true;dialog.oncancel=e=>e.preventDefault();message.textContent='プレビュー準備中…';try{await previewGroups(selected,'',message);dialog.close();return}finally{mode.disabled=cancel.disabled=false;dialog.oncancel=null}}
+   if(mode.value.startsWith('new'))await hooks.createNew();else if(!await hooks.selectNote(target.value))throw Error('メモを開けませんでした');if(!hooks.current())throw Error('取り込み先のメモを開けませんでした');dialog.close();await window.SumiMedia.importFiles(selected,mode.value.endsWith('objects')?'objects':'background',async()=>{if(receipt){const cache=await caches.open(inbox),meta=await cache.match(receipt),paths=meta?(await meta.json()).files.map(x=>x.path):[];await Promise.all(paths.map(p=>cache.delete(p)));await cache.delete(receipt);}});}catch(e){message.textContent=e.message;next.disabled=false;}};
   next.onclick=()=>files.length?importFiles(files):input.click();input.onchange=()=>{const selected=[...input.files];input.value='';if(selected.length)importFiles(selected);};cancel.onclick=()=>dialog.close();const help=el('p','Android：ホーム画面に追加したTT_Notesを共有先に選べます。iPhone・iPad：PDFを「ファイル」に保存し、ここから選択してください。');help.className='feedback';body.append(mode,target,help,message,next,cancel,input);dialog.append(title,body);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
  }
  const root=new URL('./__shared_inbox/',location.href).href;
@@ -82,6 +84,76 @@ window.TTFileIntake=(()=>{
   if(id&&/^[a-z0-9-]{1,100}$/i.test(id))return load(root+id);
   receive();
  }
+ function groupPages(rows){
+  const groups=[];
+  for(const r of rows){
+   if(r.mode==='skip')continue;
+   if(r.mode==='new'||!groups.length)groups.push({first:r,title:r.title,folder:r.folder,pages:[]});
+   groups.at(-1).pages.push(r.page);
+  }
+  return groups;
+ }
+ async function previewGroups(files,initial,status){
+  const rows=[],urls=[];
+  for(const f of files){
+   if(f.size>32*1024*1024)throw Error('1ファイル32MB以内で選んでください。');
+   const pages=await SumiImport.convert(f,s=>status.textContent=s);
+   if(rows.length+pages.length>60)throw Error('60ページ以内に分けてください。');
+   for(const [i,page] of pages.entries()){
+    const num=rows.length+1;
+    rows.push({page:{...page,num},mode:num===1?'new':'join',folder:initial,title:f.name.replace(/\.[^.]+$/,'').slice(0,125)+(num===1?'':' p.'+(i+1))});
+   }
+  }
+  if(!rows.length)throw Error('ページがありません');
+  const d=el('dialog'),head=el('header'),grid=el('div'),foot=el('footer'),info=el('span'),all=el('select'),save=el('button','取り込む'),cancel=el('button','閉じる');
+  d.className='page-import';grid.className='pi-grid';save.className='primary-small';
+  const folders=hooks.folders().map(f=>[hooks.folderPath(f.id),f.id]).sort((a,b)=>a[0].localeCompare(b[0],'ja'));
+  function destinations(s){s.add(new Option('未分類',''));for(const [name,id] of folders)s.add(new Option(name,id));s.value=initial;s.setAttribute('aria-label','保存先フォルダ')}
+  destinations(all);
+  const action=(label,fn)=>{const b=el('button',label);b.className='secondary-small';b.onclick=fn;return b};
+  const set=mode=>{rows.forEach((r,i)=>{r.select.value=r.mode=i?mode:'new'});update()};
+  head.append(el('strong','ページを振り分け'),action('すべて1つにまとめる',()=>set('join')),action('1ページずつ分ける',()=>set('new')),all,action('全件に適用',()=>{for(const r of rows)r.dest.value=r.folder=all.value;update()}));
+  for(const r of rows){
+   const card=el('article'),image=el('img'),select=el('select'),name=el('input'),dest=el('select'),tag=el('b'),meta=el('div');
+   const url=URL.createObjectURL(r.page.blob);urls.push(url);
+   image.loading='lazy';image.src=url;image.alt='ページ '+r.page.num;
+   const zoom=action('',()=>{
+    const box=el('dialog'),full=el('img');box.className='pi-large';full.src=url;full.alt=image.alt;
+    box.append(action('閉じる',()=>box.close()),full);box.onclose=()=>box.remove();document.body.append(box);box.showModal();
+   });zoom.append(image);zoom.className='pi-zoom';zoom.title='拡大表示';
+   select.add(new Option('ここから新しいNote','new'));
+   if(r.page.num>1)select.add(new Option('前のNoteにまとめる','join'));
+   select.add(new Option('取り込まない','skip'));select.value=r.mode;
+   select.setAttribute('aria-label',image.alt+'の取り込み方法');
+   destinations(dest);name.value=r.title;name.maxLength=140;name.setAttribute('aria-label','Note名');
+   name.oninput=()=>r.title=name.value;dest.onchange=()=>r.folder=dest.value;
+   select.onchange=()=>{r.mode=select.value;update()};
+   Object.assign(r,{select,dest,tag,card,meta,name});
+   meta.append(name,dest);card.append(tag,zoom,select,meta);grid.append(card);
+  }
+  function update(){
+   const groups=groupPages(rows);let index=0;
+   for(const r of rows){
+    const skip=r.mode==='skip',first=groups[index]?.first===r;
+    if(first)index++;
+    r.meta.hidden=!first;r.card.classList.toggle('pi-skip',skip);
+    r.tag.textContent='P.'+r.page.num+'　'+(skip?'除外':'Note '+index+(first?' ・ '+groups[index-1].pages.length+'ページ':' に続ける'));
+   }
+   info.textContent=rows.filter(r=>r.mode!=='skip').length+'ページ → '+groups.length+'件のNote';save.disabled=!groups.length;
+  }
+  cancel.className='secondary-small';cancel.onclick=()=>d.close();
+  d.onclose=()=>{urls.forEach(u=>URL.revokeObjectURL(u));d.remove()};
+  d.oncancel=e=>{if(cancel.disabled)e.preventDefault()};
+  save.onclick=async()=>{
+   const groups=groupPages(rows);
+   if(groups.some(g=>!g.title.trim())){info.textContent='Note名を入力してください';return}
+   head.inert=grid.inert=cancel.disabled=save.disabled=true;info.textContent='保存中…';
+   try{await hooks.importPageGroups(groups);d.close();hooks.notify(groups.length+'件のNoteを作成しました')}
+   catch(e){info.textContent=e.message;head.inert=grid.inert=cancel.disabled=save.disabled=false}
+  };
+  foot.append(info,cancel,save);d.append(head,el('p','画像を押すと拡大。Noteごとに名前と保存先を指定できます。選んだページを背景として保存し、元ファイルは添付しません。'),grid,foot);
+  document.body.append(d);update();d.showModal();
+ }
  function oneNote(){
   const d=el('dialog'),form=el('form');
   d.className='folder-dialog';
@@ -104,16 +176,22 @@ window.TTFileIntake=(()=>{
     const pdf=/\.pdf$/i.test(f.name);
     msg.textContent='読み込み中…';
     if(pdf&&!(await f.slice(0,1024).text()).includes('%PDF-'))throw Error('PDFを確認してください。');
-    const text=pdf?'':await window.SumiImport.oneNoteWord(f);
+    if(pdf){await previewGroups([f],folder.value,msg);d.close();return}
+    const text=await window.SumiImport.oneNoteWord(f);
     const n=await hooks.createNew('note',text,{title:f.name.replace(/\.[^.]+$/,''),folderId:folder.value});
     if(!n||hooks.current()!==n)throw Error('取り込み先を開けませんでした。メモ一覧をご確認ください。');
     d.close();
-    if(pdf)await window.SumiMedia.importFiles([f],'onenote');
-    else hooks.notify('OneNoteの本文を取り込みました');
+    hooks.notify('OneNoteの本文を取り込みました');
    }catch(e){if(d.open)msg.textContent=e.message;else hooks.notify(e.message)}
    finally{file.disabled=folder.disabled=go.disabled=cancel.disabled=false}
   };
  }
- function init(h){hooks=h;for(const parent of [document.querySelector('.start-actions'),document.querySelector('#note-actions .workspace-menu-panel')])if(parent){const b=el('button','PDF・画像を取り込む');b.type='button';b.className='secondary-small';b.onclick=()=>{document.getElementById('note-actions').open=false;open();};const share=el('button','共有・貼り付け');share.className='secondary-small';share.type='button';share.onclick=()=>{document.getElementById('note-actions').open=false;receive()};const one=el('button','OneNote取込');one.type='button';one.className='secondary-small';one.onclick=()=>{document.getElementById('note-actions').open=false;oneNote()};parent.append(b,one,share);}window.addEventListener('hashchange',()=>resume().catch(e=>h.notify(e.message)));resume().catch(e=>h.notify(e.message));}
- return {init,open};
+ function init(h){hooks=h;for(const parent of [document.querySelector('.start-actions'),document.querySelector('#note-actions .workspace-menu-panel')])if(parent){const b=el('button','PDF・画像を取り込む');b.type='button';b.className='secondary-small';b.onclick=()=>{document.getElementById('note-actions').open=false;open();};const share=el('button','共有・貼り付け');share.className='secondary-small';share.type='button';share.onclick=()=>{document.getElementById('note-actions').open=false;receive()};const one=el('button','OneNote取込');one.type='button';one.className='secondary-small';one.onclick=()=>{document.getElementById('note-actions').open=false;oneNote()};if(parent.classList.contains('start-actions')){
+    const menu=el('details'),trigger=el('summary','取り込み・共有'),options=el('div');
+    menu.className='intake-menu';trigger.append(el('span','▾'));
+    options.append(b,one,share);menu.append(trigger,options);parent.append(menu);
+    options.onclick=()=>menu.open=false;
+    menu.ontoggle=()=>{if(menu.open)parent.querySelector('.start-global-new').open=false};
+   }else parent.append(b,one,share);}window.addEventListener('hashchange',()=>resume().catch(e=>h.notify(e.message)));resume().catch(e=>h.notify(e.message));}
+ return {init,open,groupPages};
 })();

@@ -113,10 +113,11 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc46';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc47';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
-  brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
+  brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()));
+  const account=el("div","start-account");account.append(settings);
   const actions=el('div','start-actions'),tabs=el('nav','start-tabs');
   const createChoices=[['note','新規メモ'],['calendar','新規カレンダー'],['todo','新規ToDo'],['shopping','新規チェックリスト']];
   function createMenu(label,className){
@@ -129,7 +130,7 @@ window.TTStart=(()=>{
    return menu;
   }
   const globalCreate=createMenu('＋新規Note','start-global-new');actions.append(globalCreate);
-  sidebar.append(brand,actions,tabs);
+  sidebar.append(brand,account,actions,tabs);
   const library=el('section','start-library'),header=el('header','start-header'),heading=el('h1','','全てのNote');
   heading.id='start-heading';heading.tabIndex=-1;iconContent(heading,'all','全てのNote');
   const headingRow=el('div','start-heading-row'),headingCreate=createMenu('＋新規','start-heading-new'),typeCreate=el('button','start-type-new','＋新規');
@@ -201,7 +202,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc46').then(m=>{
+   import('./task-link.js?v=rc47').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
