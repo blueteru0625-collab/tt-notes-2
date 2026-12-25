@@ -178,9 +178,53 @@ window.SumiImport=(()=>{
   }return out;
  }
  async function convert(f,progress,options={}){const ext=f.name.split('.').pop().toLowerCase();if(['doc','xls','ppt'].includes(ext))throw Error('旧形式（.doc／.xls／.ppt）は直接変換できません。PDF、または新形式（.docx／.xlsx／.pptx）で保存して取り込んでください。');
-  if(ext==='pdf'){const lib=await import('./vendor/pdf/pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc='./vendor/pdf/pdf.worker.min.mjs';const task=lib.getDocument({data:await f.arrayBuffer(),cMapUrl:'./vendor/pdf/cmaps/',cMapPacked:true,standardFontDataUrl:'./vendor/pdf/standard_fonts/',wasmUrl:'./vendor/pdf/wasm/',isEvalSupported:false});task.onPassword=()=>{task.destroy();};let doc;try{doc=await task.promise;}catch{throw Error('PDFを開けません。パスワード付きの場合は解除したPDFをご利用ください。');}try{if(doc.numPages>MAXP)throw Error('PDFは60ページまでです');const out=[];for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i),v=p.getViewport({scale:1}),scale=Math.min(2,MAXSIDE/Math.max(v.width,v.height)),view=p.getViewport({scale}),c=pdfCanvas(view);await p.render({canvasContext:c.getContext('2d'),viewport:view}).promise;const item=await page(c),tc=await p.getTextContent();item.text=tc.items.map(t=>t.str+(t.hasEOL?'\n':' ')).join('');item.paperWidthMm=v.width*25.4/72;item.paperHeightMm=v.height*25.4/72;out.push(item);c.width=1;c.height=1;p.cleanup();progress('PDFを画像に変換中 '+i+' / '+doc.numPages);await sleep();}return out;}finally{await task.destroy();}}
+  if(ext==='pdf'){const lib=await import('./vendor/pdf/pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc='./vendor/pdf/pdf.worker.min.mjs';const task=lib.getDocument({data:await f.arrayBuffer(),cMapUrl:'./vendor/pdf/cmaps/',cMapPacked:true,standardFontDataUrl:'./vendor/pdf/standard_fonts/',wasmUrl:'./vendor/pdf/wasm/',isEvalSupported:false});task.onPassword=()=>{task.destroy();};let doc;try{doc=await task.promise;}catch{throw Error('PDFを開けません。パスワード付きの場合は解除したPDFをご利用ください。');}try{if(doc.numPages>MAXP)throw Error('PDFは60ページまでです');const out=[];for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i),v=p.getViewport({scale:1}),scale=Math.min(2,MAXSIDE/Math.max(v.width,v.height)),view=p.getViewport({scale}),c=pdfCanvas(view);await p.render({canvasContext:c.getContext('2d'),viewport:view}).promise;const item=await page(c),tc=await p.getTextContent();item.text=tc.items.map(t=>t.str+(t.hasEOL?'\n':' ')).join('');if(options.oneNote)item.heading=pdfHeading(tc.items,v);item.paperWidthMm=v.width*25.4/72;item.paperHeightMm=v.height*25.4/72;out.push(item);c.width=1;c.height=1;p.cleanup();progress('PDFを画像に変換中 '+i+' / '+doc.numPages);await sleep();}return out;}finally{await task.destroy();}}
   if(['docx','xlsx','pptx'].includes(ext)){progress('Office簡易変換：図表・書式・改ページは完全再現できません。必ずプレビューを確認してください。');const z=unzip(new Uint8Array(await f.arrayBuffer()));return ext==='docx'?docx(z,progress,options):ext==='xlsx'?xlsx(z,progress):pptx(z,progress);}
   if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','gif','bmp','heic','heif'].includes(ext)){const im=await bitmap(f),scale=Math.min(1,MAXSIDE/Math.max(im.width,im.height)),c=canvas(Math.ceil(im.width*scale),Math.ceil(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return [await page(c)];}throw Error('PDF・画像・DOCX・XLSX・PPTXを選んでください');
+ }
+ function titleCandidate(raw){
+  const title=raw.replace(/[\u200b\ufeff]/g,'').replace(/\s+/g,' ').trim();
+  const check=title.normalize('NFKC');
+  if(!title||title.length>140||!/[a-z\p{L}\d]/iu.test(check))return '';
+  if(/^(?:Microsoft\s*)?OneNote$|^(?:無題のページ|Untitled Page|ページ\s*\d+|Page\s*\d+|(?:p\.?\s*)?\d+(?:\s*\/\s*\d+)?)$|^https?:\/\//i.test(check))return '';
+  if(/^(?:(?:\d{2,4}[年./-])?\d{1,2}[月./-]\d{1,2}日?\s*(?:\(?[月火水木金土日](?:曜日)?\)?)?\s*)?(?:(?:午前|午後|AM|PM)?\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?$/i.test(check))return '';
+  return title;
+ }
+ function pdfHeading(items,v){
+  const lines=[];
+  for(const t of items){
+   if(!t.str?.trim()||!t.transform)continue;
+   const [x,y]=v.convertToViewportPoint(t.transform[4],t.transform[5]);
+   const size=Math.abs(t.height)||Math.hypot(t.transform[2],t.transform[3])||10;
+   if(y<0||y>v.height*.28||x<0||x>v.width)continue;
+   let line=lines.find(r=>Math.abs(r.y-y)<Math.min(r.size,size)*.4);
+   if(!line){line={y,size,runs:[]};lines.push(line)}
+   line.size=Math.max(line.size,size);line.runs.push({x,s:t.str,w:t.width||0});
+  }
+  const candidates=[];
+  for(const line of lines.sort((a,b)=>a.y-b.y)){
+   let end=null,s='';
+   for(const r of line.runs.sort((a,b)=>a.x-b.x)){
+    const gap=end===null?0:r.x-end;
+    if(gap>line.size*4&&s.trim())break;
+    s+=(gap>line.size*.18?' ':'')+r.s;end=r.x+r.w;
+   }
+   const title=titleCandidate(s);
+   if(title)candidates.push({title,size:line.size});
+  }
+  const first=candidates[0];
+  if(!first)return '';
+  return candidates.slice(1,3).find(c=>c.size>first.size*1.45)?.title||first.title;
+ }
+ function wordHeading(doc,body){
+  const lines=body.split('\n').map(titleCandidate).filter(Boolean);
+  for(const p of by(doc,'p').slice(0,6)){
+   const style=attr(by(p,'pStyle')[0],'val');
+   if(!/^(?:Title|PageTitle|タイトル|表題)$/i.test(style))continue;
+   const title=titleCandidate(text(p));
+   if(title&&lines.includes(title))return title;
+  }
+  return lines[0]||'';
  }
  function oneNoteText(doc){
   const body=by(doc,'body')[0];if(!body)throw Error('Word本文がありません。');
@@ -205,7 +249,7 @@ window.SumiImport=(()=>{
   const z=unzip(new Uint8Array(await file.arrayBuffer()));
   const doc=read(z,'word/document.xml');
   if(!doc)throw Error('OneNoteからWord文書として書き出してください。');
-  return oneNoteText(doc);
+  const body=oneNoteText(doc);return {body,heading:wordHeading(doc,body)};
  }
  return {convert,oneNoteWord,oneNoteText};
 })();

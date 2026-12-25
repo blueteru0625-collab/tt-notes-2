@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../import-documents.js',import.meta.url),'utf8');
+const w={};new Function('window',src.replace('return {convert,oneNoteWord,oneNoteText};','return {pdfHeading,wordHeading};'))(w);
+const {pdfHeading,wordHeading}=w.SumiImport;
+const v={width:600,height:800,convertToViewportPoint:(x,y)=>[x,800-y]};
+const item=(str,x,y,height=12,width=60)=>({str,width,height,transform:[1,0,0,1,x,800-y]});
+assert.equal(pdfHeading([item('2026年12月25日 金曜日 10:15',10,65),item('挨拶',115,35,20),item('260530 結婚式',10,35,20,105),item('本文',10,155)],v),'260530 結婚式挨拶');
+assert.equal(pdfHeading([item('Page 2',20,50),item('12:35',20,60),item('本文',10,500)],v),'');
+assert.equal(pdfHeading([],v),'');
+assert.equal(pdfHeading([item('小さなヘッダー',10,15,9),item('会議メモ',10,48,20)],v),'会議メモ');
+const doc={getElementsByTagNameNS:()=>[]};
+assert.equal(wordHeading(doc,'2026/12/25\n10:15\n部内会議\n本文'),'部内会議');
+assert.equal(wordHeading(doc,'2026-12-24 (木) コーヒー会\n本文'),'2026-12-24 (木) コーヒー会');
+console.log('PASS OneNote titles');

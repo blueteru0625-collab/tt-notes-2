@@ -93,15 +93,15 @@ window.TTFileIntake=(()=>{
   }
   return groups;
  }
- async function previewGroups(files,initial,status){
+ async function previewGroups(files,initial,status,oneNote=false){
   const rows=[],urls=[];
   for(const f of files){
    if(f.size>32*1024*1024)throw Error('1ファイル32MB以内で選んでください。');
-   const pages=await SumiImport.convert(f,s=>status.textContent=s);
+   const pages=await SumiImport.convert(f,s=>status.textContent=s,{oneNote});
    if(rows.length+pages.length>60)throw Error('60ページ以内に分けてください。');
    for(const [i,page] of pages.entries()){
     const num=rows.length+1;
-    rows.push({page:{...page,num},mode:num===1?'new':'join',folder:initial,title:f.name.replace(/\.[^.]+$/,'').slice(0,125)+(num===1?'':' p.'+(i+1))});
+    rows.push({page:{...page,num},mode:num===1?'new':'join',folder:initial,title:page.heading||f.name.replace(/\.[^.]+$/,'').slice(0,125)+(num===1?'':' p.'+(i+1))});
    }
   }
   if(!rows.length)throw Error('ページがありません');
@@ -129,6 +129,7 @@ window.TTFileIntake=(()=>{
    name.oninput=()=>r.title=name.value;dest.onchange=()=>r.folder=dest.value;
    select.onchange=()=>{r.mode=select.value;update()};
    Object.assign(r,{select,dest,tag,card,meta,name});
+   if(oneNote)meta.append(el('small',r.page.heading?'タイトル候補（変更可）':'タイトル未検出・ファイル名を使用'));
    meta.append(name,dest);card.append(tag,zoom,select,meta);grid.append(card);
   }
   function update(){
@@ -165,8 +166,10 @@ window.TTFileIntake=(()=>{
   label.append(folder);
   const msg=el('p'),go=el('button','新規メモに取り込む'),cancel=el('button','閉じる');
   msg.setAttribute('role','status');go.className='primary-small';go.disabled=true;cancel.type='button';cancel.className='secondary-small';cancel.onclick=()=>d.close();
-  file.onchange=()=>{go.disabled=!file.files.length;msg.textContent=''};
-  form.append(el('h2','OneNoteから取り込む'),help,el('p','PDF ｜ 手書きや図を含む見た目を維持。次の画面でページを選んで書き込めます（60ページまで）。'),el('p','Word（.docx）｜ 編集できる本文のみ。手書き・画像・書式・表の配置は取り込みません。'),el('p','各32MBまで。ファイル名がメモ名になります。通常のメモと同じ同期設定が適用されます。'),file,label,msg,go,cancel);
+  const titleLabel=el('label','Note名（変更可）'),title=el('input');title.maxLength=140;titleLabel.append(title);titleLabel.hidden=true;
+  let word=null;
+  file.onchange=()=>{word=null;titleLabel.hidden=true;titleLabel.style.display='none';go.textContent='新規メモに取り込む';go.disabled=!file.files.length;msg.textContent=''};
+  form.append(el('h2','OneNoteから取り込む'),help,el('p','PDF ｜ 手書きや図を含む見た目を維持。次の画面でページを選んで書き込めます（60ページまで）。'),el('p','Word（.docx）｜ 編集できる本文のみ。手書き・画像・書式・表の配置は取り込みません。'),el('p','各32MBまで。先頭ページのタイトルを自動判別します。読み取れない場合はファイル名を使います。通常のメモと同じ同期設定が適用されます。'),file,label,titleLabel,msg,go,cancel);titleLabel.style.display="none";
   d.append(form);document.body.append(d);d.onclose=()=>d.remove();d.oncancel=e=>{if(file.disabled)e.preventDefault()};d.showModal();
   form.onsubmit=async e=>{
    e.preventDefault();const f=file.files[0];if(!f||file.disabled)return;
@@ -176,9 +179,16 @@ window.TTFileIntake=(()=>{
     const pdf=/\.pdf$/i.test(f.name);
     msg.textContent='読み込み中…';
     if(pdf&&!(await f.slice(0,1024).text()).includes('%PDF-'))throw Error('PDFを確認してください。');
-    if(pdf){await previewGroups([f],folder.value,msg);d.close();return}
-    const text=await window.SumiImport.oneNoteWord(f);
-    const n=await hooks.createNew('note',text,{title:f.name.replace(/\.[^.]+$/,''),folderId:folder.value});
+    if(pdf){await previewGroups([f],folder.value,msg,true);d.close();return}
+    if(!word){
+     word=await window.SumiImport.oneNoteWord(f);
+     title.value=word.heading||f.name.slice(0,-5).slice(0,140);
+     titleLabel.hidden=false;titleLabel.style.display='grid';title.focus();
+     msg.textContent=word.heading?'タイトル候補をご確認ください。':'タイトルを判別できないためファイル名を使用します。';
+     go.textContent='この名前で取り込む';return;
+    }
+    if(!title.value.trim())throw Error('Note名を入力してください。');
+    const n=await hooks.createNew('note',word.body,{title:title.value.trim(),folderId:folder.value});
     if(!n||hooks.current()!==n)throw Error('取り込み先を開けませんでした。メモ一覧をご確認ください。');
     d.close();
     hooks.notify('OneNoteの本文を取り込みました');
