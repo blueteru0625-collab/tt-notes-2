@@ -57,6 +57,16 @@ export function adapter(ms,token){
  const endpoint=id=>(ms?graph:tasks+'/lists')+'/'+encode(id)+'/tasks';
  const unpack=t=>({id:t.id,text:(t.title||'').trim(),done:t.status==='completed',due:(ms?t.dueDateTime?.dateTime:t.due)?.slice(0,10)||'',etag:t.etag||t['@odata.etag']});
  return {
+  async manageList(mode,title,id,expected){
+   if(ms||!['create','rename','delete'].includes(mode))throw Error('対象外の操作です。');
+   const url=tasks+'/users/@me/lists';
+   if(mode!=='delete'&&(!title.trim()||title.length>1024))throw Error('リスト名は1〜1024文字で入力してください。');
+   if(mode==='create')return request(url,'POST',{title:title.trim()});
+   if(!id)throw Error('リストを選択してください。');
+   const path=url+'/'+encode(id),latest=await request(path);
+   if(!latest.etag||latest.title!==expected)throw Error('リストが変更されています。更新してください。');
+   return mode==='delete'?request(path,'DELETE',null,latest.etag):request(path,'PATCH',{title:title.trim()},latest.etag);
+  },
   lists:async()=> (await all(ms?graph:tasks+'/users/@me/lists?maxResults=100')).map(x=>({id:x.id,name:ms?x.displayName:x.title})),
   read:async id=>(await all(endpoint(id)+(ms?'?$top=100':'?maxResults=100&showCompleted=true&showHidden=true&showDeleted=false'))).filter(x=>!x.deleted).map(unpack),
   async board(id){
@@ -531,7 +541,70 @@ export function googleBoard(root,visible){
 
  const msg=add(root,'p','Googleのリストを直接表示します。単独ToDoは送信されません。',{role:'status',className:'gt-message'});
  const actions=add(root,'div',null,{className:'gt-actions'});
- const create=btn(actions,'＋ タスクを追加',()=>edit());
+ const create=btn(actions,'詳細を指定して追加',()=>edit());
+ const tools=add(root,'details',null,{className:'gt-tools'});
+ add(tools,'summary','リストの管理');
+ const ops=add(tools,'div',null,{className:'gt-actions'});
+ const newList=btn(ops,'＋ 新規リスト',()=>manage('create'));
+ const rename=btn(ops,'名前を変更',()=>manage('rename'));
+ const remove=btn(ops,'リストを削除',()=>manage('delete'));remove.style.color='#ac2531';
+ bar.after(tools);
+ const fast=add(root,'div',null,{className:'gt-actions gt-fast'});
+ const entry=add(fast,'input',null,{placeholder:'タスクを入力 → Enter で連続追加',ariaLabel:'タスク名',maxLength:1024,enterKeyHint:'enter'});
+ const submit=btn(fast,'＋ 追加',enqueue);
+ const pendingLine=add(root,'small','',{role:'status'});
+ const recovery=add(root,'textarea',null,{hidden:true,readOnly:true,ariaLabel:'登録未確認のタスク'});
+ const dismiss=btn(root,'未確認の控えを閉じる',()=>{recovery.hidden=dismiss.hidden=true;recovery.value=''});dismiss.hidden=true;
+ let sending=false;
+ const queue=[];
+ entry.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(!e.repeat)enqueue()}};
+ entry.oninput=controls;
+ function enqueue(){
+  const title=entry.value.trim();
+  if(!title||!api||!pick.value||editing||stale||(busy&&!sending))return;
+  queue.push(title);entry.value='';entry.focus();
+  pendingLine.textContent='送信待ち '+queue.length+'件';
+  if(sending)return;
+  const id=pick.value,name=pick.selectedOptions[0].text;
+  sending=true;
+  guard(async()=>{
+   try{
+    do{
+     while(queue.length){
+      await api.writeBoard(id,{text:queue[0]});
+      queue.shift();pendingLine.textContent=queue.length?'送信待ち '+queue.length+'件':'';
+     }
+     await read(false);
+    }while(queue.length);
+   }catch(e){
+    if(queue.length){
+     recovery.value+=[name+' ／ 登録未確認（再入力前にGoogleで確認）',...queue.splice(0),''].join('\n');
+     recovery.hidden=dismiss.hidden=false;pendingLine.textContent='';
+    }
+    throw e;
+   }finally{sending=false}
+  });
+ }
+ function manage(mode){
+  if(busy||editing||entry.value.trim())return;
+  const id=pick.value,name=pick.selectedOptions[0]?.text;
+  let title='';
+  if(mode==='delete'){
+   if(!name||prompt('Googleの「'+name+'」と中の全タスク（完了済みを含む）を削除します。連携用紙は残り、同期が停止します。削除するにはリスト名を入力してください。')!==name)return;
+  }else{
+   title=prompt(mode==='create'?'新しいGoogleリスト名':'リスト名を変更',mode==='create'?'':name)?.trim();
+   if(!title||mode==='rename'&&title===name)return;
+  }
+  guard(async()=>{
+   const result=await api.manageList(mode,title,id,name);
+   stale=true;tools.open=false;
+   if(mode!=='rename'){
+    pick.replaceChildren();rows=[];filter.value='';completed=false;draw();
+    TTStorage.setItem('googleBoardList',result?.id||'');
+   }
+   await read(true);
+  });
+ }
  const filter=add(actions,'input',null,{type:'search',placeholder:'タスク・詳細を検索',ariaLabel:'タスクを検索'});
  filter.oninput=draw;
  const body=add(root,'div',null,{className:'gt-body'});
@@ -539,8 +612,14 @@ export function googleBoard(root,visible){
  function state(text){msg.textContent=text}
  function controls(){
   connect.hidden=!!api;pick.hidden=reload.hidden=change.hidden=!api;
-  actions.hidden=!api||!pick.value;
+  fast.hidden=actions.hidden=!api||!pick.value;
+  tools.hidden=!api;
+  submit.disabled=editing||stale||(busy&&!sending);
+  entry.readOnly=submit.disabled;
+  newList.disabled=busy||editing||!!entry.value.trim();
+  rename.disabled=remove.disabled=newList.disabled||!pick.value||stale;
   for(const b of [connect,pick,reload,change,create])b.disabled=busy||editing;
+  if(entry.value.trim())pick.disabled=change.disabled=reload.disabled=true;
   create.disabled=busy||editing||stale;
   body.inert=busy||editing||stale;
  }
@@ -548,7 +627,7 @@ export function googleBoard(root,visible){
   if(busy)return;
   busy=true;controls();
   try{await work()}catch(e){
-   if(e.message.includes('再接続')){api=null;filter.value='';pick.replaceChildren();rows=[];draw()}
+   if(e.message.includes('再接続')){if(entry.value.trim()){recovery.value+=entry.value+'（未送信）';recovery.hidden=dismiss.hidden=false;entry.value=''}api=null;filter.value='';pick.replaceChildren();rows=[];draw()}
    if(api)stale=true;
    state(e.message+(stale&&api?' 「更新」で最新の状態を確認してください。':''));
   }finally{busy=false;controls()}
@@ -645,8 +724,8 @@ export function googleBoard(root,visible){
    }
   });
  }
- window.addEventListener('tt-google-moved',()=>{if(!busy&&!editing){pick.replaceChildren();rows=[];filter.value='';completed=false;draw();controls()}});
- const tick=()=>{if(!document.hidden&&navigator.onLine&&visible()&&api&&!busy&&!editing&&!body.contains(document.activeElement))load(true)};
+ window.addEventListener('tt-google-moved',()=>{if(!entry.value.trim()&&!busy&&!editing){pick.replaceChildren();rows=[];filter.value='';completed=false;draw();controls()}});
+ const tick=()=>{if(!entry.value.trim()&&!document.hidden&&navigator.onLine&&visible()&&api&&!busy&&!editing&&!body.contains(document.activeElement))load(true)};
  window.addEventListener('online',tick);document.addEventListener('visibilitychange',tick);
  setInterval(tick,60000);controls();return tick;
 }
