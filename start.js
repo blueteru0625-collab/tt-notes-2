@@ -108,12 +108,23 @@ window.TTStart=(()=>{
   }
   return c
  }
+ function folderGroups(items,matching){
+  const counts=new Map();
+  for(const n of matching){
+   const id=n.folderId||'__none__';counts.set(id,(counts.get(id)||0)+1);
+  }
+  return items.map(([id,label])=>{
+   let hash=2166136261;
+   for(const c of id)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+   return {id,label:id?label:'すべて',count:id?counts.get(id)||0:matching.length,hue:id==='__none__'?215:id?(hash>>>0)%360:208};
+  });
+ }
  function init(h){
   const el=(tag,className='',text='')=>{const node=document.createElement(tag);node.className=className;node.textContent=text;return node;};
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc49';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc50';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()));
@@ -176,6 +187,53 @@ window.TTStart=(()=>{
   const mergeButton=button('Noteを結合',()=>h.merge([...selected]));
   selectedActions.append(selectionCount,mergeButton,duplicateButton,deleteButton,renameButton,destination,moveButton,typeDestination,typeButton);header.append(selectedActions);
 
+  const folderBar=el('div','folder-strip'),track=el('div','folder-track');
+  const scrollArrow=(dir,label)=>{
+   const b=button(dir<0?'‹':'›',()=>track.scrollBy({left:dir*Math.max(100,track.clientWidth*.78),behavior:'smooth'}));
+   b.setAttribute('aria-label',label);b.className='folder-scroll';return b;
+  };
+  const left=scrollArrow(-1,'左のフォルダを表示'),right=scrollArrow(1,'右のフォルダを表示');
+  folderBar.setAttribute('role','group');folderBar.setAttribute('aria-label','フォルダ別に表示');
+  folderBar.append(left,track,right);header.append(folderBar);
+  const remembered=new Map();
+  let lastFolders='',lastActive=null;
+  function arrows(){
+   if(folderBar.hidden||!track.clientWidth)return;
+   const extra=track.scrollWidth-track.clientWidth;
+   left.disabled=track.scrollLeft<1;right.disabled=track.scrollLeft>=extra-1;
+  }
+  track.addEventListener('scroll',arrows,{passive:true});
+  if(typeof ResizeObserver==='function')new ResizeObserver(arrows).observe(track);
+  function showFolders(items,matching){
+   if(folderBar.hidden)return;
+   const groups=folderGroups(items,matching);
+   const signature=JSON.stringify(groups.map(g=>[g.id,g.label]));
+   if(signature!==lastFolders){
+    lastFolders=signature;lastActive=null;
+    track.replaceChildren(...groups.map(({id,label,hue})=>{
+     const b=button('',()=>{folder.value=id;folder.onchange()});
+     b.className='folder-chip';b.title=label;
+     b.style.setProperty('--folder-hue',hue);
+     b.append(el('span','',label),el('small'));
+     return b;
+    }));
+   }
+   groups.forEach(({id,count},i)=>{
+    const b=track.children[i];b.setAttribute('aria-pressed',String(id===folder.value));
+    b.lastChild.textContent=String(count);
+    if(id===folder.value&&(lastActive!==id||!track.clientWidth)){
+     lastActive=id;
+     requestAnimationFrame(()=>{
+      if(!b.isConnected||b.getAttribute('aria-pressed')!=='true')return;
+      const box=b.getBoundingClientRect(),view=track.getBoundingClientRect();
+      if(!id)track.scrollLeft=0;
+      else if(box.left<view.left)track.scrollLeft+=box.left-view.left-4;
+      else if(box.right>view.right)track.scrollLeft+=box.right-view.right+4;
+     });
+    }
+   });
+   requestAnimationFrame(arrows);
+  }
   const status=el('p','start-status');status.setAttribute('role','status');
   const grid=el('div','start-grid'),more=el('button','secondary-small start-more','さらに表示');
   more.type='button';more.hidden=true;
@@ -203,7 +261,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc49').then(m=>{
+   import('./task-link.js?v=rc50').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -243,6 +301,9 @@ window.TTStart=(()=>{
   library.setAttribute('aria-labelledby',tabButtons[0].id);
   function chooseTab(id){
    if(currentTab===id)return;
+   remembered.set(currentTab,folder.value);
+   folder.value=remembered.get(id)||'';
+   lastActive=null;
    currentTab=id;calendarMode=id==='calendar';library.classList.toggle('calendar-mode',calendarMode);
    iconContent(heading,id,noteKinds.find(([name])=>name===id)[1]);
    library.setAttribute('aria-labelledby','start-tab-'+id);
@@ -354,6 +415,7 @@ window.TTStart=(()=>{
   }
   function refresh(){
    if(screen.hidden)return;
+   folderBar.hidden=!['all','note'].includes(currentTab);
    if(calendarMode)return renderCalendars();
    if(visibleGoogle()){stopPreviews();grid.replaceChildren();key='';return renderLinked()}
    const query=search.value.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),device=h.device(),cloud=h.cloud();
@@ -361,7 +423,9 @@ window.TTStart=(()=>{
    const manageFolders=el('optgroup'),visibleFolders=el('optgroup');manageFolders.label='フォルダの管理';visibleFolders.label='表示するフォルダ';
    fill(manageFolders,[[createFolderValue,'＋ 新しいフォルダを作成…']],'');fill(visibleFolders,folderItems,'');folder.replaceChildren(manageFolders,visibleFolders);
    selectedFolder=folderItems.some(([id])=>id===folderValue)?folderValue:'';folder.value=selectedFolder;folder.title=folderItems.find(([id])=>id===selectedFolder)[1];
-   const all=h.notes().filter(n=>currentTab!=='todo'||!binding(n)),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const rows=orderNotes(filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value,folder:folder.value}),sort.value);
+   const all=h.notes().filter(n=>currentTab!=='todo'||!binding(n)),latest=latestByKind(all);for(const id of selected)if(!all.some(n=>n.id===id))selected.delete(id);const matching=filterNotes(all,query,{kind:currentTab==='all'?kind.value:currentTab,days:days.value});
+   showFolders(folderItems,matching);
+   const rows=orderNotes(folder.value?matching.filter(n=>(n.folderId||'__none__')===folder.value):matching,sort.value);
    selectionButton.textContent=selecting?'選択終了（'+selected.size+'件）':'選択';selectionButton.setAttribute('aria-pressed',String(selecting));mergeButton.disabled=selected.size<2||opening;selectedPair.disabled=selected.size!==2;selectedActions.hidden=!selecting;selectionCount.textContent=selected.size+'件を選択';for(const b of selectionCommands)b.disabled=!selected.size||opening;renameButton.disabled=selected.size!==1||opening;const targetFolder=destination.value;fill(destination,[['','未分類'],...(h.folders?.()||[]).map(f=>[f.id,h.folderPath?.(f.id)||f.title||'フォルダ'])],targetFolder);
    const shown=rows.slice(0,limit);
    const nextKey=JSON.stringify([[...latest],query,kind.value,days.value,folder.value,sort.value,selecting,[...selected],device,cloud,rows.length,folderItems,shown.map(n=>[n.id,n.updatedAt,n.folderId])]);
@@ -492,5 +556,5 @@ window.TTStart=(()=>{
   for(const list of Object.values(dst.lists))list.sort((a,b)=>(order.get(a.pageId)||0)-(order.get(b.pageId)||0));
   return added;
  }
- return {pageSubset,combinePages,folderRemoval,meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
+ return {folderGroups,pageSubset,combinePages,folderRemoval,meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
 })();

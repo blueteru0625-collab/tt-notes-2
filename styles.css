@@ -1921,3 +1921,17 @@ dialog.page-organizer{box-sizing:border-box;color:#213a55}
 .page-organizer>button{border:1px solid #c7d7e5;background:#eff5fb;color:#24567d;border-radius:6px;padding:6px 12px;margin:0 6px 5px 0}
 .page-organizer>.action-row{flex-wrap:wrap;position:sticky;bottom:-12px;background:white;padding:10px 0}
 .page-organizer .action-row button{padding:9px;border-radius:8px;min-height:40px}
+.start-screen .start-library{min-width:0}
+.folder-strip{display:flex;align-items:center;flex:1 1 100%;min-width:0;max-width:100%;gap:4px;border-bottom:1px solid #cbd9e3}
+.folder-strip[hidden]{display:none!important}
+.folder-track{display:flex;flex:1;min-width:0;gap:5px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#bdcedb transparent;padding-top:3px}
+.folder-track .folder-chip{display:inline-flex;align-items:center;flex:none;gap:7px;max-width:min(275px,100%);min-height:39px;padding:7px 11px;border:1px solid hsl(var(--folder-hue) 45% 82%);border-bottom:3px solid transparent;border-radius:10px 10px 0 0;background:hsl(var(--folder-hue) 64% 94%);color:hsl(var(--folder-hue) 53% 24%);font:600 14px/1.4 system-ui;white-space:nowrap;cursor:pointer}
+.folder-chip span{overflow:hidden;text-overflow:ellipsis}
+.folder-chip small{padding:1px 6px;border-radius:12px;background:#ffffffad;color:inherit;font-size:11px}
+.folder-track .folder-chip[aria-pressed=true]{background:hsl(var(--folder-hue) 66% 85%);border-color:currentColor;border-bottom-width:3px;box-shadow:inset 0 -1px currentColor}
+.folder-chip[aria-pressed=true] small{background:#fff}
+.folder-track .folder-chip:focus-visible{outline:2px solid #152f47;outline-offset:-4px}
+.folder-strip .folder-scroll{flex:none;width:28px;min-height:36px;border:0;background:transparent;font-size:23px;color:#315576;padding:0;cursor:pointer}
+.folder-scroll:disabled{opacity:.28;cursor:default}
+@media(max-width:600px){.folder-track .folder-chip{font-size:12px;padding:7px;gap:4px}.folder-strip .folder-scroll{width:22px}}
+.folder-strip:has(>.folder-scroll:first-child:disabled):has(>.folder-scroll:last-child:disabled)>.folder-scroll{display:none}

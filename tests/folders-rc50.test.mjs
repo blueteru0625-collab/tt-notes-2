@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+await import('../start.js');
+const {filterNotes,folderGroups}=TTStart;
+const items=[['','全て'],['__none__','未分類'],['a','仕事'],['b','仕事 / 会議'],['c','個人']];
+const notes=[{title:'会議A',folderId:'a'},{title:'会議B',folderId:'b'},{title:'会議C'},{title:'日記',folderId:'c'},{title:'会議D',noteType:'todo',folderId:'b'}];
+const matching=filterNotes(notes,'会議',{kind:'note'});
+const tabs=folderGroups(items,matching);
+assert.deepEqual(tabs.map(t=>t.count),[3,1,1,1,0]);
+assert.deepEqual(folderGroups(items,notes).map(t=>t.count),[5,1,1,2,1]);
+assert.equal(folderGroups([['b','変更後']],[])[0].hue,tabs[3].hue);
+console.log('PASS folder counts, nested paths, search and stable colors');
