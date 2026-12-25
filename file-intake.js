@@ -82,6 +82,38 @@ window.TTFileIntake=(()=>{
   if(id&&/^[a-z0-9-]{1,100}$/i.test(id))return load(root+id);
   receive();
  }
- function init(h){hooks=h;for(const parent of [document.querySelector('.start-actions'),document.querySelector('#note-actions .workspace-menu-panel')])if(parent){const b=el('button','PDF・画像を取り込む');b.type='button';b.className='secondary-small';b.onclick=()=>{document.getElementById('note-actions').open=false;open();};const share=el('button','共有・貼り付け');share.className='secondary-small';share.type='button';share.onclick=()=>{document.getElementById('note-actions').open=false;receive()};parent.append(b,share);}window.addEventListener('hashchange',()=>resume().catch(e=>h.notify(e.message)));resume().catch(e=>h.notify(e.message));}
+ function oneNote(){
+  const d=el('dialog'),form=el('form');
+  d.className='folder-dialog';
+  const help=el('p','OneNoteの「ファイル」→「エクスポート」でページまたはセクションを保存し、1ファイルずつ選択してください。');
+  const file=el('input');file.type='file';file.accept='.pdf,.docx';
+  const folder=el('select'),label=el('label','保存先');
+  folder.add(new Option('未分類',''));
+  for(const f of hooks.folders().sort((a,b)=>hooks.folderPath(a.id).localeCompare(hooks.folderPath(b.id),'ja')))folder.add(new Option(hooks.folderPath(f.id),f.id));
+  label.append(folder);
+  const msg=el('p'),go=el('button','新規メモに取り込む'),cancel=el('button','閉じる');
+  msg.setAttribute('role','status');go.className='primary-small';go.disabled=true;cancel.type='button';cancel.className='secondary-small';cancel.onclick=()=>d.close();
+  file.onchange=()=>{go.disabled=!file.files.length;msg.textContent=''};
+  form.append(el('h2','OneNoteから取り込む'),help,el('p','PDF ｜ 手書きや図を含む見た目を維持。次の画面でページを選んで書き込めます（60ページまで）。'),el('p','Word（.docx）｜ 編集できる本文のみ。手書き・画像・書式・表の配置は取り込みません。'),el('p','各32MBまで。ファイル名がメモ名になります。通常のメモと同じ同期設定が適用されます。'),file,label,msg,go,cancel);
+  d.append(form);document.body.append(d);d.onclose=()=>d.remove();d.oncancel=e=>{if(file.disabled)e.preventDefault()};d.showModal();
+  form.onsubmit=async e=>{
+   e.preventDefault();const f=file.files[0];if(!f||file.disabled)return;
+   try{
+    file.disabled=folder.disabled=go.disabled=cancel.disabled=true;
+    if(!/\.(pdf|docx)$/i.test(f.name)||!f.size||f.size>32*1024*1024)throw Error('32MB以内のPDFかWord（.docx）を選んでください。');
+    const pdf=/\.pdf$/i.test(f.name);
+    msg.textContent='読み込み中…';
+    if(pdf&&!(await f.slice(0,1024).text()).includes('%PDF-'))throw Error('PDFを確認してください。');
+    const text=pdf?'':await window.SumiImport.oneNoteWord(f);
+    const n=await hooks.createNew('note',text,{title:f.name.replace(/\.[^.]+$/,''),folderId:folder.value});
+    if(!n||hooks.current()!==n)throw Error('取り込み先を開けませんでした。メモ一覧をご確認ください。');
+    d.close();
+    if(pdf)await window.SumiMedia.importFiles([f],'onenote');
+    else hooks.notify('OneNoteの本文を取り込みました');
+   }catch(e){if(d.open)msg.textContent=e.message;else hooks.notify(e.message)}
+   finally{file.disabled=folder.disabled=go.disabled=cancel.disabled=false}
+  };
+ }
+ function init(h){hooks=h;for(const parent of [document.querySelector('.start-actions'),document.querySelector('#note-actions .workspace-menu-panel')])if(parent){const b=el('button','PDF・画像を取り込む');b.type='button';b.className='secondary-small';b.onclick=()=>{document.getElementById('note-actions').open=false;open();};const share=el('button','共有・貼り付け');share.className='secondary-small';share.type='button';share.onclick=()=>{document.getElementById('note-actions').open=false;receive()};const one=el('button','OneNote取込');one.type='button';one.className='secondary-small';one.onclick=()=>{document.getElementById('note-actions').open=false;oneNote()};parent.append(b,one,share);}window.addEventListener('hashchange',()=>resume().catch(e=>h.notify(e.message)));resume().catch(e=>h.notify(e.message));}
  return {init,open};
 })();

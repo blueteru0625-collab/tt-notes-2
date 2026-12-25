@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../import-documents.js',import.meta.url),'utf8');
 const w={};
-new Function('window',source.replace('return {convert};','return {slidePainter};'))(w);
+new Function('window',source.replace('return {convert,oneNoteWord,oneNoteText};','return {slidePainter};'))(w);
 function el(localName,attrs={},...children){
  return {localName,children,getAttribute:key=>attrs[key]??null,getElementsByTagNameNS:(ns,key)=>children.flatMap(c=>[...(c.localName===key?[c]:[]),...c.getElementsByTagNameNS(ns,key)])};
 }

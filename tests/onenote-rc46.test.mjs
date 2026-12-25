@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+await import('../start.js');
+await import('../import-documents.js');
+const f=(id,parentId,title=id)=>({id,parentId,title,kind:'folder'});
+const items=[f('a',''),f('b','a'),f('c','b'),{id:'m',folderId:'b'},{id:'s',folderId:'c'}];
+const r=TTStart.folderRemoval(items,'b',9);
+assert.deepEqual(r.map(n=>[n.id,n.deleted||n.parentId||n.folderId]),[['c','a'],['m','a'],['b',true]]);
+assert.equal(items[3].folderId,'b');
+assert.throws(()=>TTStart.folderRemoval([...items,f('d','a','Ｃ')],'b',10));
+assert.equal(TTStart.folderRemoval(items,'a',1)[0].parentId,'');
+const node=(localName,...children)=>({localName,children,nodeType:1});
+const t=textContent=>({...node('t'),textContent});
+const doc={getElementsByTagNameNS:()=>[node('body',node('p',t('会議'),node('tab'),t('本日')),node('p',node('del',t('旧')),t('議題'),node('br'),t('確認')))]};
+assert.equal(SumiImport.oneNoteText(doc),'会議\t本日\n議題\n確認');
+console.log('PASS folder removal and OneNote Word text');

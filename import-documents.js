@@ -182,5 +182,30 @@ window.SumiImport=(()=>{
   if(['docx','xlsx','pptx'].includes(ext)){progress('Office簡易変換：図表・書式・改ページは完全再現できません。必ずプレビューを確認してください。');const z=unzip(new Uint8Array(await f.arrayBuffer()));return ext==='docx'?docx(z,progress,options):ext==='xlsx'?xlsx(z,progress):pptx(z,progress);}
   if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','gif','bmp','heic','heif'].includes(ext)){const im=await bitmap(f),scale=Math.min(1,MAXSIDE/Math.max(im.width,im.height)),c=canvas(Math.ceil(im.width*scale),Math.ceil(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return [await page(c)];}throw Error('PDF・画像・DOCX・XLSX・PPTXを選んでください');
  }
- return {convert};
+ function oneNoteText(doc){
+  const body=by(doc,'body')[0];if(!body)throw Error('Word本文がありません。');
+  const parts=[];
+  function visit(n){
+   if(n.nodeType!==1)return;
+   const tag=n.localName;
+   if(['del','moveFrom','instrText'].includes(tag))return;
+   if(tag==='t'){parts.push(n.textContent);return}
+   if(tag==='tab')parts.push('\t');
+   if(tag==='br'||tag==='cr')parts.push('\n');
+   for(const c of n.children)visit(c);
+   if(tag==='p')parts.push('\n');
+  }
+  visit(body);
+  const result=parts.join('').trim();
+  if(!result)throw Error('文字がありません。手書き・画像はPDFで取り込んでください。');
+  if(result.length>100000)throw Error('本文が10万文字を超えます。ページ単位で書き出してください。');
+  return result;
+ }
+ async function oneNoteWord(file){
+  const z=unzip(new Uint8Array(await file.arrayBuffer()));
+  const doc=read(z,'word/document.xml');
+  if(!doc)throw Error('OneNoteからWord文書として書き出してください。');
+  return oneNoteText(doc);
+ }
+ return {convert,oneNoteWord,oneNoteText};
 })();

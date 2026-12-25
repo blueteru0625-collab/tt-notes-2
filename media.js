@@ -440,7 +440,7 @@ window.SumiMedia=(()=>{
     if(fitSource)page.canvas=SumiCanvas.settings({...page.canvas,orientation:p.width>p.height?'landscape':'portrait',aspect:p.width/p.height,paperWidthMm:p.paperWidthMm,paperHeightMm:p.paperHeightMm});
     const g=SumiCanvas.geometry(page.canvas),scale=Math.min(g.w/p.width,g.h/p.height);
     page.background={asset:pages[0].background.asset,sourceAsset:p.sourceAsset||null,text:p.text||'',x:g.x+(g.w-p.width*scale)/2,y:g.y+(g.h-p.height*scale)/2,w:p.width*scale,h:p.height*scale};
-   }else rollbackPages=hooks.addPages(n,pages);
+   }else rollbackPages=hooks.addPages(n,pages,job.mode==='onenote');
    try{await hooks.save(n);}
    catch(e){
     rollbackPages?.();n.attachments=previous.attachments;n.updatedAt=previous.updatedAt;

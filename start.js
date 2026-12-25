@@ -113,7 +113,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc45';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc46';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()),settings);
@@ -164,7 +164,7 @@ window.TTStart=(()=>{
   const choosePair=button('メモを2件指定して横並び',()=>{pairMenu.open=false;h.choosePair?.();});
   const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=orderNotes(h.notes().filter(n=>currentTab!=='todo'||noteKind(n)==='todo'&&!binding(n))).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
   for(const field of [kind,days,sort])field.onchange=()=>{limit=pageSize;refresh();};
-  const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields,folderToggle,folderPicker);actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
+  const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields,folderToggle,folderPicker,button("フォルダ管理",()=>h.manageFolders(folder.value)));actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
   const keyboardHelp=window.TTStylus?.keyboardHelp();if(keyboardHelp)header.append(keyboardHelp);
   const selectedActions=el('div','start-selected-actions'),selectionCount=el('strong','','0件を選択'),selectionCommands=[];selectedActions.hidden=true;selectedActions.setAttribute('aria-label','選択したメモの操作');
   const command=(label,action)=>{const b=button(label,()=>run(b,async()=>{await action();selected.clear();key='';refresh();}));selectionCommands.push(b);return b;};
@@ -201,7 +201,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc45').then(m=>{
+   import('./task-link.js?v=rc46').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -435,5 +435,19 @@ window.TTStart=(()=>{
   badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
   footer.append(badge);
  }
- return {meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
+ function folderRemoval(items,id,stamp){
+  const live=items.filter(x=>!x.deleted),f=live.find(x=>x.kind==='folder'&&x.id===id);
+  if(!f)throw Error('フォルダが見つかりません');
+  const parent=f.parentId||'',key=x=>x.title.normalize('NFKC').toLowerCase();
+  const siblings=new Set(live.filter(x=>x.kind==='folder'&&x.id!==id&&(x.parentId||'')===parent).map(key));
+  const changes=[];
+  for(const n of live){
+   if(n.kind==='folder'&&n.parentId===id){
+    if(siblings.has(key(n)))throw Error('移動先に同名の「'+n.title+'」があります。先に名前を変更してください。');
+    siblings.add(key(n));changes.push({...n,parentId:parent,updatedAt:stamp});
+   }else if(n.kind!=='folder'&&n.folderId===id)changes.push({...n,folderId:parent,updatedAt:stamp});
+  }
+  return [...changes,{...f,deleted:true,updatedAt:stamp}];
+ }
+ return {folderRemoval,meetingPreview,latestByKind,duplicate,init,filterNotes,folderBadge,noteKind,hasListContent,orderNotes,noteIcon};
 })();
