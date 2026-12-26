@@ -1,4 +1,4 @@
-import {plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc51';
+import {plannerTextFactors,withPlannerText} from './planner-layout.mjs?v=rc52';
 // The planner overlays editable note content on the live calendar; coordinates stay in note space.
 const copy=v=>v==null?null:structuredClone(v);
 const penModes=['pen','pencil','marker'],eraseModes=['erase','range','lasso'],shapeModes=['rect','ellipse','line','arrow'];

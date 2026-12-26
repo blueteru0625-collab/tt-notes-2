@@ -131,7 +131,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc51';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc52';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()));
@@ -157,7 +157,7 @@ window.TTStart=(()=>{
   headingRow.append(heading,headingCreate,typeCreate);
   const search=el('input','start-search');search.type='search';search.inputMode='search';search.placeholder='Note名で検索';search.setAttribute('aria-label','Note名で検索');
   const sort=el('select','start-sort');sort.setAttribute('aria-label','Noteの並び順');
-  const searchRow=el('div','start-search-row');searchRow.append(search,sort);header.append(headingRow,searchRow);
+  const searchRow=el('div','start-search-row');searchRow.append(search);header.append(headingRow,searchRow);
   screen.addEventListener('pointerdown',e=>{for(const menu of [globalCreate,headingCreate])if(!menu.contains(e.target))menu.open=false});
   let selecting=false;const selected=new Set(),tools=el('div','start-tools');
   const button=(caption,action)=>{const b=el('button','secondary-small',caption);b.type='button';b.onclick=action;return b;};
@@ -166,7 +166,8 @@ window.TTStart=(()=>{
   fill(sort,sortOptions,'updated-desc');
   fill(kind,[['','すべて'],['note','通常メモ'],['calendar','カレンダー'],['todo','ToDo'],['shopping','チェックリスト']],'');fill(days,[['','全期間'],['7','過去7日'],['30','過去30日'],['90','過去90日']],'');kind.setAttribute('aria-label','メモの種類');days.setAttribute('aria-label','更新日の絞込');folder.setAttribute('aria-label','フォルダで絞込');
   const folderPicker=el('span','start-folder-picker'),folderArrow=el('span','start-folder-arrow','↕');folderPicker.id='start-folder-picker';folderPicker.hidden=true;folderArrow.setAttribute('aria-hidden','true');folderPicker.append(folder,folderArrow);
-  const folderToggle=button('フォルダ',()=>{folderPicker.hidden=!folderPicker.hidden;folderToggle.setAttribute('aria-expanded',String(!folderPicker.hidden));});folderToggle.setAttribute('aria-expanded','false');folderToggle.setAttribute('aria-controls',folderPicker.id);filterOptions.append(kind,days);
+  const folderToggle=button('フォルダ',()=>{folderPicker.hidden=!folderPicker.hidden;folderToggle.setAttribute('aria-expanded',String(!folderPicker.hidden));});folderToggle.setAttribute('aria-expanded','false');folderToggle.setAttribute('aria-controls',folderPicker.id);const fallbackManage=button('フォルダ管理',()=>h.manageFolders(folder.value));
+  filterOptions.append(kind,days,folderToggle,folderPicker,fallbackManage);
   const createFolderValue='__create_folder__';let selectedFolder='';
   folder.onchange=()=>{
    if(folder.value===createFolderValue){
@@ -183,7 +184,7 @@ window.TTStart=(()=>{
   const choosePair=button('メモを2件指定して横並び',()=>{pairMenu.open=false;h.choosePair?.();});
   const latestPair=button('最新の2件を横並び',()=>{pairMenu.open=false;const ids=orderNotes(h.notes().filter(n=>currentTab!=='todo'||noteKind(n)==='todo'&&!binding(n))).slice(0,2).map(n=>n.id);if(ids.length<2){h.notify('横並びにするメモが2件必要です');return;}run(latestPair,()=>h.pair?.(ids));});pairOptions.append(selectedPair,choosePair,latestPair);
   for(const field of [kind,days,sort])field.onchange=()=>{limit=pageSize;refresh();};
-  const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields,folderToggle,folderPicker,button("フォルダ管理",()=>h.manageFolders(folder.value)));actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
+  const filterRow=el('div','start-filter-row'),actionRow=el('div','start-action-row');filterRow.append(fields);actionRow.append(selectionButton,reset,pairMenu);tools.append(filterRow,actionRow);header.append(tools);
   const keyboardHelp=window.TTStylus?.keyboardHelp();if(keyboardHelp)header.append(keyboardHelp);
   const selectedActions=el('div','start-selected-actions'),selectionCount=el('strong','','0件を選択'),selectionCommands=[];selectedActions.hidden=true;selectedActions.setAttribute('aria-label','選択したメモの操作');
   const command=(label,action)=>{const b=button(label,()=>run(b,async()=>{await action();selected.clear();key='';refresh();}));selectionCommands.push(b);return b;};
@@ -234,11 +235,11 @@ window.TTStart=(()=>{
     b.value=String(hue);if(hue!=='')b.style.background='hsl('+hue+' 78% 87%)';palette.append(b);
    }
    list.onchange=paint;paint();
-   dialog.append(el('h2','','タブの色'),list,palette,el('p','','色と並び順はこのブラウザに保存します。⠿ をドラッグするとタブの並べ替えやメモの移動ができます。'),button('並び順を初期化',()=>{order=[];persistTabs()}),button('閉じる',()=>dialog.close()));
+   dialog.append(el('h2','','フォルダ設定'),list,button('フォルダ管理',()=>{dialog.close();h.manageFolders(list.value)}),el('h3','','タブの色'),palette,el('p','','色と並び順はこのブラウザに保存します。⠿ をドラッグするとタブの並べ替えやメモの移動ができます。'),button('並び順を初期化',()=>{order=[];persistTabs()}),button('閉じる',()=>dialog.close()));
    document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
   }
-  const paletteButton=button('色',()=>colorDialog(folder.value));
-  paletteButton.className='tab-color-trigger';paletteButton.title='タブの色を変更';paletteButton.setAttribute('aria-label',paletteButton.title);folderBar.append(paletteButton);
+  const paletteButton=button('フォルダ設定',()=>colorDialog(folder.value));
+  paletteButton.className='tab-color-trigger';paletteButton.title='フォルダ設定（管理・タブの色・並び順）';paletteButton.setAttribute('aria-label',paletteButton.title);folderBar.append(paletteButton);
   function handle(parent,label){
    const grip=el('i','tab-grip','⠿');grip.title=label;grip.setAttribute('aria-hidden','true');parent.prepend(grip);
   }
@@ -342,7 +343,9 @@ window.TTStart=(()=>{
   const status=el('p','start-status');status.setAttribute('role','status');
   const grid=el('div','start-grid'),more=el('button','secondary-small start-more','さらに表示');
   more.type='button';more.hidden=true;
-  library.append(header,folderBar,status,grid,more);screen.append(sidebar,library);
+  const summaryRow=el('div','start-results-row');
+  summaryRow.append(status,sort);
+  library.append(header,folderBar,summaryRow,grid,more);screen.append(sidebar,library);
   document.getElementById('app').append(screen);
   let currentTab='all',calendarMode=false;
   const taskTabs=el('div','task-source-tabs'),board=el('section','gt-board'),linked=el('section','gt-linked');
@@ -366,7 +369,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc51').then(m=>{
+   import('./task-link.js?v=rc52').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -521,7 +524,7 @@ window.TTStart=(()=>{
   }
   function refresh(){
    if(screen.hidden)return;
-   folderBar.hidden=!['all','note'].includes(currentTab);
+   folderBar.hidden=!['all','note'].includes(currentTab);fallbackManage.hidden=!folderBar.hidden;
    if(calendarMode)return renderCalendars();
    if(visibleGoogle()){stopPreviews();grid.replaceChildren();key='';return renderLinked()}
    const query=search.value.trim().normalize('NFKC').toLocaleLowerCase('ja-JP'),device=h.device(),cloud=h.cloud();

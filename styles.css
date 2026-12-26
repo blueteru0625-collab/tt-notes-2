@@ -1952,3 +1952,10 @@ dialog.page-organizer{box-sizing:border-box;color:#213a55}
 .tab-palette button[aria-pressed=true]{outline:2px solid #213a55;outline-offset:1px}
 .tab-colors>button{margin:12px 6px 0 0}
 @media(pointer:coarse){.tab-grip{min-width:30px;min-height:34px}.folder-chip .tab-grip{min-width:25px}}
+
+.start-filter-menu[open] .start-filter-options{width:min(260px,100% + 160px,65vw);min-width:min(180px,65vw);grid-template-columns:minmax(0,1fr)}
+.start-filter-options [hidden],.google-tasks-view>.start-results-row{display:none!important}
+.start-results-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:6px 0}
+.start-results-row .start-status{margin:0;min-width:0}
+.start-results-row .start-sort{width:auto;max-width:100%;flex:0 1 auto;min-height:34px;padding:4px 6px;margin-left:auto}
+.folder-strip .tab-color-trigger{flex:none;white-space:nowrap;font-size:12px;padding:4px 7px}
