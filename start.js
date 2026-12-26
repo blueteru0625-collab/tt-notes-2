@@ -49,6 +49,8 @@ window.TTStart=(()=>{
   return types.includes(n.listView)?n.listView:types[0]||'note';
  }
  const iconPaths={
+  cloud:'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8Z',
+  device:'M3 4h18v13H3zM12 17v3M8 20h8',
   all:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
   note:'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8',
   calendar:'M4 6h16a1 1 0 0 1 1 1v13H3V7a1 1 0 0 1 1-1zM7 3v6M17 3v6M3 11h18M7 15h3M14 15h3M7 18h3',
@@ -114,6 +116,11 @@ window.TTStart=(()=>{
   next.splice(next.indexOf(to)+(after?1:0),0,from);
   return next;
  }
+ function folderHue(id,colors){
+   let hash=2166136261;
+   for(const c of id)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+   return colors.get(id)??(id==='__none__'?215:id?(hash>>>0)%360:208);
+ }
  function folderGroups(items,matching,order=[],colors=new Map()){
   const counts=new Map();
   for(const n of matching){
@@ -121,9 +128,7 @@ window.TTStart=(()=>{
   }
   const rank=new Map(order.map((id,i)=>[id,i]));
   return [...items].sort(([a],[b])=>(rank.get(a)??Infinity)-(rank.get(b)??Infinity)).map(([id,label])=>{
-   let hash=2166136261;
-   for(const c of id)hash=Math.imul(hash^c.charCodeAt(0),16777619);
-   return {id,label:id?label:'すべて',count:id?counts.get(id)||0:matching.length,hue:colors.get(id)??(id==='__none__'?215:id?(hash>>>0)%360:208)};
+   return {id,label:id?label:'すべて',count:id?counts.get(id)||0:matching.length,hue:folderHue(id,colors)};
   });
  }
  function init(h){
@@ -131,7 +136,7 @@ window.TTStart=(()=>{
   const screen=el('main','start-screen');screen.id='start-screen';screen.hidden=true;
   screen.setAttribute('aria-labelledby','start-heading');
   const sidebar=el('aside','start-sidebar'),brand=el('div','start-brand');
-  const mark=el('img');mark.src='./icons/icon-192.png?v=rc52';mark.alt='';mark.width=36;mark.height=36;
+  const mark=el('img');mark.src='./icons/icon-192.png?v=rc53';mark.alt='';mark.width=36;mark.height=36;
   const settings=el('button','secondary-small start-settings','設定');settings.type='button';
   settings.onclick=h.settings;
   brand.append(mark,el('strong','','TT_Notes_2'),el('span','app-version',globalThis.TTWritingTools.version()));
@@ -222,12 +227,12 @@ window.TTStart=(()=>{
   function persistTabs(){
    try{TTStorage.setItem(prefKey,JSON.stringify({order,colors:[...colors]}))}
    catch{h.notify('タブの設定を保存できませんでした')}
-   lastFolders='';refresh();
+   lastFolders='';key='';refresh();
   }
   function colorDialog(id){
    const dialog=el('dialog','folder-dialog tab-colors'),list=el('select'),palette=el('div','tab-palette');
    list.setAttribute('aria-label','色を変更するタブ');
-   for(const b of track.children)list.add(new Option(b.title,b.dataset.folder));
+   for(const b of track.querySelectorAll(".folder-chip"))list.add(new Option(b.title,b.dataset.folder));
    list.value=id;
    const paint=()=>{for(const b of palette.children)b.setAttribute('aria-pressed',String(String(colors.get(list.value)??'')===b.value))};
    for(const [label,hue] of [['自動',''],['赤',2],['橙',26],['黄',50],['黄緑',85],['緑',142],['青緑',174],['水色',195],['青',218],['紫',268],['藤',290],['桃',335]]){
@@ -239,7 +244,7 @@ window.TTStart=(()=>{
    document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
   }
   const paletteButton=button('フォルダ設定',()=>colorDialog(folder.value));
-  paletteButton.className='tab-color-trigger';paletteButton.title='フォルダ設定（管理・タブの色・並び順）';paletteButton.setAttribute('aria-label',paletteButton.title);folderBar.append(paletteButton);
+  paletteButton.className='tab-color-trigger';paletteButton.title='フォルダ設定（管理・タブの色・並び順）';paletteButton.setAttribute('aria-label',paletteButton.title);
   function handle(parent,label){
    const grip=el('i','tab-grip','⠿');grip.title=label;grip.setAttribute('aria-hidden','true');parent.prepend(grip);
   }
@@ -271,7 +276,7 @@ window.TTStart=(()=>{
    if(d.ghost||d.grip&&!d.tab)blockUntil=performance.now()+400;
    if(!apply||!d.ghost||to===undefined||screen.hidden||folderBar.hidden)return;
    if(d.tab){
-    const ids=[...track.children].map(b=>b.dataset.folder);
+    const ids=[...track.querySelectorAll(".folder-chip")].map(b=>b.dataset.folder);
     order=reorderTabs(ids,d.id,to,d.after);persistTabs();
     requestAnimationFrame(()=>{const b=[...track.children].find(x=>x.dataset.folder===d.id);if(b)b.scrollIntoView({block:'nearest',inline:'nearest'})});
    }else{
@@ -322,7 +327,7 @@ window.TTStart=(()=>{
      b.style.setProperty('--folder-hue',hue);
      b.append(el('span','',label),el('small'));
      return b;
-    }));
+    }),paletteButton);
    }
    groups.forEach(({id,count},i)=>{
     const b=track.children[i];b.setAttribute('aria-pressed',String(id===folder.value));
@@ -369,7 +374,7 @@ window.TTStart=(()=>{
    if(tick){tick();return}
    if(loading)return;
    loading=true;board.textContent='読み込み中…';
-   import('./task-link.js?v=rc52').then(m=>{
+   import('./task-link.js?v=rc53').then(m=>{
     board.replaceChildren();tick=m.googleBoard(board,visibleGoogle);
    }).catch(()=>{loading=false;board.replaceChildren(button('再読み込み',configureTasks))});
   }
@@ -424,7 +429,7 @@ window.TTStart=(()=>{
   }
   function addLatest(target,n,latest){
    const k=latest.get(n.id);
-   if(k)target.append(el('span','start-badge category-recent recent-'+k,kindLabel(n)+'最新'));
+   if(k)target.append(iconContent(el('span','start-badge category-recent recent-'+k),k,kindLabel(n)+'最新'));
   }
   function renderCalendars(){
    const latest=latestByKind(h.notes());let marked=false;
@@ -494,11 +499,11 @@ window.TTStart=(()=>{
    const badges=el('div','start-card-badges');addLatest(badges,note,latest);
    if(currentTab==='note'||currentTab==='all'){button.dataset.note=note.id;handle(badges,'フォルダのタブへドラッグして移動')}
    if(note.id===device.id){
-    badges.append(el('span','start-badge device-recent',device.edited?'この端末で最後に編集':'この端末で前回開いた'));
+    badges.append(iconContent(el('span','start-badge device-recent'),'device',device.edited?'この端末で最後に編集':'この端末で前回開いた'));
     button.classList.add('device-recent');
    }
    if(note.id===cloud?.id){
-    badges.append(el('span','start-badge cloud-recent','クラウド最新'));
+    badges.append(iconContent(el('span','start-badge cloud-recent'),'cloud','クラウド最新'));
     button.classList.add('cloud-recent');
    }
    const preview=el('div','start-preview');
@@ -510,7 +515,7 @@ window.TTStart=(()=>{
    }
    content.append(el('span','',fallback));
    const meta=el('span','start-card-meta',kindLabel(note)+'　·　'+h.date(note.updatedAt));
-   const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath);
+   const footer=el('span','note-card-footer'),recording=window.TTRecordings?.badge(note);footer.append(meta);folderBadge(footer,note,h.folderPath,colors,folder.value);
    if(recording){footer.append(recording);button.setAttribute('aria-label',name+'を開く（録音有）');}
    button.append(badges,preview,iconContent(el('strong','start-card-title'),noteKind(note),name),footer);
    button.classList.toggle('start-card-selected',selected.has(note.id));if(selecting){button.setAttribute('aria-pressed',String(selected.has(note.id)));badges.append(el('span','start-selection-mark',selected.has(note.id)?([...selected].indexOf(note.id)+1)+' 番目':'選択'));}button.onclick=()=>{if(selecting){selected.has(note.id)?selected.delete(note.id):selected.add(note.id);key='';refresh();}else run(button,()=>h.open(note.id));};
@@ -600,14 +605,14 @@ window.TTStart=(()=>{
   }
   return {open,close,refresh,quickOpen,active:()=>!screen.hidden};
  }
- function folderBadge(footer,note,path){
+ function folderBadge(footer,note,path,colors=new Map(),active){
   const id=note.folderId;
   if(!id)return;
   const full=path?.(id);
   if(!full)return;
   const badge=document.createElement('span');
   badge.textContent=full.split(' / ').pop();badge.title=full;
-  badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff3bf;color:#705500';
+  badge.style.cssText='font:500 11px/1.55 sans-serif;padding:1px 7px;border-radius:5px;min-width:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:hsl('+folderHue(id,colors)+(active===id?' 66% 85%':' 64% 94%')+');color:hsl('+folderHue(id,colors)+' 53% 24%)';
   footer.append(badge);
  }
  function folderRemoval(items,id,stamp){

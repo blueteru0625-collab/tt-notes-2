@@ -1959,3 +1959,16 @@ dialog.page-organizer{box-sizing:border-box;color:#213a55}
 .start-results-row .start-status{margin:0;min-width:0}
 .start-results-row .start-sort{width:auto;max-width:100%;flex:0 1 auto;min-height:34px;padding:4px 6px;margin-left:auto}
 .folder-strip .tab-color-trigger{flex:none;white-space:nowrap;font-size:12px;padding:4px 7px}
+
+.folder-strip .folder-track{gap:3px}
+.folder-track .folder-chip{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:17px 15px;gap:0 2px;align-items:center;justify-items:center;padding:3px 6px 3px 2px;font-size:calc(14px - 1pt);max-width:min(158px,100%)}
+.folder-chip .tab-grip{grid-column:1;grid-row:1/3;min-width:17px;height:100%;font-size:16px}
+.folder-chip span{max-width:100%}
+.folder-chip small{padding:0 4px;line-height:15px;font-size:10px;font-variant-numeric:tabular-nums}
+.start-card-badges{align-items:center}
+.start-badge:is(.category-recent,.device-recent,.cloud-recent){align-self:center;height:22px;box-sizing:border-box;padding:0 5px;gap:3px;line-height:16px;font-size:11px;white-space:nowrap;max-width:100%;background:#eef2f6;color:#344d64}
+.start-badge .note-type-icon{width:14px;height:14px;color:inherit}
+.start-badge .note-type-label{overflow:hidden;text-overflow:ellipsis}
+.start-badge.cloud-recent .note-type-icon{color:#14725f}
+.start-badge.device-recent .note-type-icon{color:#22649d}
+@media(max-width:600px){.folder-track .folder-chip{font-size:calc(12px - 1pt);padding-right:4px}.folder-chip .tab-grip{min-width:21px}}
