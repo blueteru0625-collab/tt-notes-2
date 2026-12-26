@@ -303,7 +303,7 @@
   }
   async function ensureWeeklyPaper(monday){
     const name='W7-'+monday+'.png',found=findPlannerPaper(name);if(found)return found
-    const {draw,range}=await import('./calendar.mjs?v=rc53'),canvas=document.createElement('canvas')
+    const {draw,range}=await import('./calendar.mjs?v=rc54'),canvas=document.createElement('canvas')
     draw(canvas,'W8',range('W8',monday,1)[0],false)
     return ensurePlannerPaper({name,width:canvas.width,height:canvas.height,title:'手帳 '+monday+' 週',blob:()=>new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('用紙画像を作成できません')),'image/png'))})
   }
@@ -342,11 +342,11 @@
       if(autoSync&&!drive?.connected()&&drive?.state()?.clientId&&storage.getItem('drive_account')&&!storage.getItem('drive_signed_out')&&!window.SumiOffline?.localOnly&&navigator.onLine&&navigator.userActivation?.isActive!==false){
         void drive.connect(drive.state().clientId).catch(()=>{})
       }
-      const mod=await import('./outlook.mjs?v=rc53')
+      const mod=await import('./outlook.mjs?v=rc54')
       outlookView??=mod.setup(notePage,geometry,$('outlook-button'))
       await outlookView.restore()
       void outlookView.syncCalendar(true);requestSync(0)
-      const {openPlanner}=await import('./planner.mjs?v=rc53')
+      const {openPlanner}=await import('./planner.mjs?v=rc54')
       const saved=new Set()
       for(const n of notes.values())if(!n.deleted&&!hiddenHere.has(n.id)&&n.kind!=='folder')for(const p of n.pages||[])if(p.background?.asset?.name)saved.add(p.background.asset.name)
       if(document.getElementById('tt-planner'))return
@@ -388,7 +388,7 @@
       const source=current(),target=source?.pages[source.pageIndex||0]
       if(!fresh&&!target)return
       if(!fresh){finishSheetText(true);contentClipboard?.close();setInsertToolsOpen(false)}
-      const {openCalendar}=await import('./calendar.mjs?v=rc53')
+      const {openCalendar}=await import('./calendar.mjs?v=rc54')
       return await openCalendar(fresh,async(mode,count,title,generate)=>{
         await flushChanges()
         const isNew=mode==='new',obj=mode==='object',n=isNew?newNote(title):source
@@ -2365,6 +2365,52 @@
     const select=d.querySelector('select'),[edit,create,close]=d.querySelectorAll('button');
     for(const f of folders().sort((a,b)=>folderPath(a.id).localeCompare(folderPath(b.id),'ja')))select.add(new Option(folderPath(f.id),f.id));
     if(folders().some(f=>f.id===initial))select.value=initial;
+    const tree=document.createElement('div');tree.className='folder-tree';
+    select.parentElement.before(tree);
+    const help=document.createElement('small');help.textContent='⠿ を移動先の親フォルダにドラッグ。最上位にも戻せます。';
+    tree.before(help);
+    const all=folders();
+    let drag=null,target=null;
+    function highlight(){for(const row of tree.children)row.classList.toggle('chosen',row.dataset.id===select.value)}
+    select.onchange=highlight;
+    for(const option of [new Option('最上位',''),...select.options]){
+     const id=option.value,f=notes.get(id),row=document.createElement('button');
+     row.type='button';row.dataset.id=id;
+     row.style.paddingLeft=(6+Math.max(0,TTStart.levelsFor(all,id).length-1)*16)+'px';
+     if(f){
+      const grip=document.createElement('span');grip.textContent='⠿';row.append(grip);
+      grip.onpointerdown=e=>{
+       if(e.button||drag)return;
+       grip.setPointerCapture(e.pointerId);drag={f,pid:e.pointerId};e.preventDefault();
+      };
+      row.onclick=()=>{select.value=id;highlight()};
+     }
+     row.append(f?'└ '+f.title:'最上位');tree.append(row);
+    }
+    highlight();
+    tree.onpointermove=e=>{
+     if(drag?.pid!==e.pointerId)return;
+     target?.classList.remove('drop');target=null;
+     const box=tree.getBoundingClientRect();
+     if(e.clientY<box.top+24)tree.scrollTop-=12;
+     if(e.clientY>box.bottom-24)tree.scrollTop+=12;
+     const row=document.elementFromPoint(e.clientX,e.clientY)?.closest('button[data-id]');
+     if(row&&tree.contains(row)&&validFolderParent(drag.f.id,row.dataset.id)){
+      target=row;row.classList.add('drop');
+     }
+    };
+    function resetDrag(){target?.classList.remove('drop');target=drag=null}
+    tree.onpointercancel=resetDrag;
+    tree.onpointerup=async e=>{
+     if(drag?.pid!==e.pointerId)return;
+     const f=drag.f,parent=target?.dataset.id;resetDrag();
+     if(parent===undefined||parent===(f.parentId||''))return;
+     if(!confirm('「'+f.title+'」を「'+(folderPath(parent)||'最上位')+'」へ移動しますか？'))return;
+     try{
+      if(notes.get(f.id)!==f)throw Error('フォルダを開き直してください');
+      await commitFolder(f.id,f.title,parent);d.close();manageFolders(f.id);
+     }catch(err){help.textContent=err.message}
+    };
     edit.disabled=select.disabled=!select.value;
     edit.onclick=()=>{d.close();openFolderEditor(select.value)};
     create.onclick=()=>{d.close();openFolderEditor('','')};
@@ -3250,7 +3296,7 @@
     const outlook=document.createElement('button');outlook.id='outlook-button';outlook.type='button';outlook.textContent='Outlook 予定表';pageOptions.append(outlook)
     outlook.onclick=async()=>{try{
       finishSheetText(true)
-      outlookView??=(await import('./outlook.mjs?v=rc53')).setup(notePage,geometry,outlook)
+      outlookView??=(await import('./outlook.mjs?v=rc54')).setup(notePage,geometry,outlook)
       await outlookView.restore();outlookView.open()
     }catch(e){toast('Outlookの画面を開けません。アプリを更新してください');console.error(e)}};
     for(const [delta,label] of [[-1,'上へ移動'],[1,'下へ移動']]){const b=document.createElement('button');b.type='button';b.id=delta<0?'move-page-before':'move-page-after';b.textContent=label;b.onclick=()=>movePage(delta);pageOptions.append(b);}
@@ -3582,7 +3628,7 @@
     startScreen=window.TTStart.init({
       plannerPreview:(id,canvas)=>previewQueue=previewQueue.catch(()=>{}).then(async()=>{
         if(!canvas.isConnected)return;
-        const mod=await import('./planner.mjs?v=rc53');
+        const mod=await import('./planner.mjs?v=rc54');
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
         if(canvas.isConnected&&canvas.getClientRects().length)return mod.previewPlanner(id,canvas,outlookView);
       }),
@@ -4002,7 +4048,7 @@
     $('record-button').onclick=()=>window.notesVoice.open();
     $('record-button').title='TT_VoiceNote AIで録音・文字起こし';
     navigator.storage?.persist?.().catch(()=>{});
-    void import('./outlook.mjs?v=rc53').then(mod=>{
+    void import('./outlook.mjs?v=rc54').then(mod=>{
       if($('outlook-button')){outlookView??=mod.setup(notePage,geometry,$('outlook-button'));return outlookView.restore()}
     }).catch(e=>console.warn('予定表の初期化を後で再試行します',e));
     requestSync(500);

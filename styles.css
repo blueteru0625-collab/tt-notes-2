@@ -1972,3 +1972,12 @@ dialog.page-organizer{box-sizing:border-box;color:#213a55}
 .start-badge.cloud-recent .note-type-icon{color:#14725f}
 .start-badge.device-recent .note-type-icon{color:#22649d}
 @media(max-width:600px){.folder-track .folder-chip{font-size:calc(12px - 1pt);padding-right:4px}.folder-chip .tab-grip{min-width:21px}}
+.folder-stack{width:100%;min-width:0;max-height:36vh;overflow-y:auto}
+.folder-top{display:flex;align-items:center}
+.folder-stack .sub-track{margin-left:16px;border-left:2px solid #adc4d7;padding-left:6px}
+.folder-chip.ancestor{box-shadow:inset 0 -3px currentColor}
+.folder-tree{max-height:32vh;overflow:auto;background:#f6f9fc}
+.folder-tree button{display:flex;align-items:center;width:100%;background:transparent;border:0;text-align:left;color:#243e56}
+.folder-tree button.chosen{background:#dfedfa}
+.folder-tree button.drop{background:#c3efdc;outline:2px solid #19745a;outline-offset:-2px}
+.folder-tree span{touch-action:none;cursor:grab;padding:6px 10px;font-size:20px}

@@ -14,7 +14,7 @@
  async function read(store,id){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction(store).objectStore(store).get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
  async function all(store){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction(store).objectStore(store).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
  async function write(store,value){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction(store,'readwrite');t.objectStore(store).put(value);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});}
- async function saveMeta(rows,cursor,replace=false){const d=await db();await new Promise((resolve,reject)=>{const t=d.transaction(['meta','kv'],'readwrite'),s=t.objectStore('meta');if(replace)s.clear();for(const r of rows)r.removed?s.delete(r.id):s.put(r);t.objectStore('kv').put({id:'cursor',value:cursor});t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});knownCursor=cursor;if(replace)meta.clear();for(const r of rows)r.removed?meta.delete(r.id):meta.set(r.id,r);}
+ async function saveMeta(rows,cursor,replace=false){const d=await db();await new Promise((resolve,reject)=>{const t=d.transaction(['meta','kv'],'readwrite'),s=t.objectStore('meta');if(replace)s.clear();for(const r of rows)r.removed?s.delete(r.id):s.put(r);t.objectStore('kv').put({id:'cursor',value:cursor});t.objectStore('kv').put({id:'storageFolder',value:destination});t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});knownCursor=cursor;if(replace)meta.clear();for(const r of rows)r.removed?meta.delete(r.id):meta.set(r.id,r);}
  function connected(){return !!token&&expires>Date.now()+15000;}
  function notify(){window.dispatchEvent(new CustomEvent('tt-drive-state'));}
  function needsConnection(){token='';expires=0;error='Google Driveに再接続してください。編集内容は端末に保存されています。';notify();}
@@ -58,18 +58,21 @@
   await ready();if(refreshing)return refreshing;
   if(!force&&Date.now()-lastRefresh<12000)return;
   refreshing=(async()=>{
+   if(!destination&&await readDestination())throw Error('保存先が移行済みです。Googleに再接続してください');
+   if(destination)await verifyFolder(destination);
    let cursor=(await read('kv','cursor'))?.value;
+   if((await read('kv','storageFolder'))?.value!==destination)cursor=null;
    if(cursor&&cursor!==knownCursor){meta=new Map((await all('meta')).map(r=>[r.id,r]));knownCursor=cursor;}
    if(!cursor){
     const start=await json(query('changes/startPageToken',{}),{signal});const rows=[];let page='';
-    do{const result=await json(query('files',{spaces:'appDataFolder',q:"trashed = false and appProperties has { key='app' and value='ttn2' }",pageSize:'1000',fields:'nextPageToken,files('+fields+')',...(page?{pageToken:page}:{})}),{signal});rows.push(...(result.files||[]));page=result.nextPageToken||'';}while(page);
+    if(destination)rows.push(...(await inventory(destination)).map(alias));else do{const result=await json(query('files',{spaces:'appDataFolder',q:"trashed = false and appProperties has { key='app' and value='ttn2' }",pageSize:'1000',fields:'nextPageToken,files('+fields+')',...(page?{pageToken:page}:{})}),{signal});rows.push(...(result.files||[]));page=result.nextPageToken||'';}while(page);
     cursor=start.startPageToken;await saveMeta(rows,cursor,true);
    }
    for(let pass=0;pass<1000;pass++){
     let result;
-    try{result=await json(query('changes',{spaces:'appDataFolder',pageToken:cursor,pageSize:'1000',fields:'nextPageToken,newStartPageToken,changes(fileId,removed,file('+fields+'))'}),{signal});}
+    try{result=await json(query('changes',{spaces:destination?'drive':'appDataFolder',pageToken:cursor,pageSize:'1000',fields:'nextPageToken,newStartPageToken,changes(fileId,removed,file('+fields+',parents))'}),{signal});}
     catch(e){if(e.status===410){await write('kv',{id:'cursor',value:null});lastRefresh=0;}throw e;}
-    const rows=(result.changes||[]).flatMap(c=>c.removed?[{id:c.fileId,removed:true}]:c.file?.appProperties?.app==='ttn2'?[c.file]:[]);
+    const rows=(result.changes||[]).flatMap(c=>c.removed?[{id:c.fileId,removed:true}]:c.file?.appProperties?.app==='ttn2'&&(!destination||c.file.parents?.includes(destination))?[alias(c.file)]:[]);
     cursor=result.nextPageToken||result.newStartPageToken; if(!cursor)throw fail('Driveの更新履歴を確認できません');
     await saveMeta(rows,cursor);if(!result.nextPageToken)break;
    }
@@ -77,15 +80,16 @@
    if(lastRefresh-lastPrune>86400000){lastPrune=lastRefresh;setTimeout(()=>prunePayloads().catch(()=>{}),5000);}
   })().finally(()=>{refreshing=null;});return refreshing;
  }
- async function load(row,signal){let cached=await read('kv','payload:'+row.id);if(!cached){const text=await (await api(API+'files/'+encodeURIComponent(row.id)+'?alt=media',{signal})).text();if(await sha(text)!==row.appProperties.hash)throw fail('データが破損しています');const value=JSON.parse(text);C.validateEnvelope(value,row);cached={id:'payload:'+row.id,value};await write('kv',cached);}return C.validateEnvelope(cached.value,row);}
+ async function load(row,signal){let cached=await read('kv','payload:'+row.id);if(!cached){const text=await (await api(API+'files/'+encodeURIComponent(row.driveId||row.id)+'?alt=media',{signal})).text();if(await sha(text)!==row.appProperties.hash)throw fail('データが破損しています');const value=JSON.parse(text);C.validateEnvelope(value,row);cached={id:'payload:'+row.id,value};await write('kv',cached);}return C.validateEnvelope(cached.value,row);}
  async function append(value,signal){
-  const body=JSON.stringify(value),digest=await sha(body),outboxKey='outbox:'+digest;
+  if(migrating)throw fail('移行中です。完了後に同期してください',409);
+  const body=JSON.stringify(value),digest=await sha(body),outboxKey='outbox:'+(destination?destination+':':'')+digest;
   let job=await read('kv',outboxKey);
-  if(!job){const id=(await json(query('files/generateIds',{count:'1',space:'appDataFolder'}),{signal})).ids[0];job={id:outboxKey,fileId:id};await write('kv',job);}
+  if(!job){const id=(await json(query('files/generateIds',{count:'1',space:destination?'drive':'appDataFolder'}),{signal})).ids[0];job={id:outboxKey,fileId:id};await write('kv',job);}
   const n=value.value,props={app:'ttn2',type:value.type,key:value.key,hash:digest};
   if(value.type==='note')Object.assign(props,{updatedAt:String(n.updatedAt),deleted:String(!!n.deleted),kind:n.kind||'note'});
   if(value.type==='calendar')props.updatedAt=String(n.updatedAt);
-  const metadata={id:job.fileId,name:value.type+'-'+value.key+'.json',parents:['appDataFolder'],mimeType:'application/json',appProperties:props,description:JSON.stringify({parents:value.parents})};
+  const metadata={id:job.fileId,name:value.type+'-'+value.key+'.json',parents:[destination||'appDataFolder'],mimeType:'application/json',appProperties:props,description:JSON.stringify({parents:value.parents})};
   const boundary='ttn2_'+crypto.randomUUID(),blob=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(metadata),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',body,'\r\n--'+boundary+'--'],{type:'multipart/related; boundary='+boundary});
   let r;
   if(blob.size>5*1024*1024){
@@ -113,7 +117,7 @@
   return groups;
  }
  const engine=C.createEngine(provider);
- // ICS uses only the authenticated user's private Drive appDataFolder. Never
+ // Never
  // include agenda content in public code, filenames, or searchable metadata.
  function calendarHeads(slot='current'){return C.heads([...meta.values()],'calendar',slot)}
  async function calendarLatest(known='',force=true,slot='current'){
@@ -126,7 +130,7 @@
  function calendarPublish(value,options={}){
   const run=async()=>{
    const slot=options.slot==='delta'?'delta':'current',remote=await calendarLatest('',true,slot);
-   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc53');
+   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc54');
    const decision=calendarPublishDecision(value,remote,options);
    if(decision!=='publish')return {...remote,stale:decision==='stale'};
    const row=await append(C.envelope('calendar',slot,value,calendarHeads(slot)));
@@ -145,27 +149,35 @@
   if(!/^[0-9]+-[\w-]+\.apps\.googleusercontent\.com$/.test(clientId))throw Error('Google OAuthのウェブアプリ用クライアントIDを入力してください');
   if(!window.google?.accounts?.oauth2)throw Error('Google認証を読み込み中です。通信を確認してもう一度接続してください');
   const pinned=S.getItem('drive_bound_client');if(pinned&&pinned!==clientId)throw Error('この保存領域は別のOAuthプロジェクトに接続済みです。既存のクライアントIDを使用してください');
-  if(window.SumiOffline?.localOnly)throw Error('設定で通信停止を解除してください');const response=await new Promise((resolve,reject)=>{const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,...(S.getItem('drive_hint')?{login_hint:S.getItem('drive_hint')}:{}),callback:r=>r.error?reject(Error('Google認証が完了しませんでした')):resolve(r),error_callback:()=>reject(Error('Google認証画面が閉じられました'))});client.requestAccessToken({prompt:''});});
+  if(window.SumiOffline?.localOnly)throw Error('設定で通信停止を解除してください');const response=await new Promise((resolve,reject)=>{const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:scope+' '+fileScope,...(S.getItem('drive_hint')?{login_hint:S.getItem('drive_hint')}:{}),callback:r=>r.error?reject(Error('Google認証が完了しませんでした')):resolve(r),error_callback:()=>reject(Error('Google認証画面が閉じられました'))});client.requestAccessToken({prompt:''});});
   const bearer=response.access_token;
   try{
    const profile=await (await rawFetch(query('about',{fields:'user(permissionId,emailAddress)'}),{headers:{Authorization:'Bearer '+bearer}})).json();account=profile.user?.permissionId;
    if(!account)throw Error('アカウントを識別できません');const old=S.getItem('drive_account');if(old&&old!==account)throw Error('別のGoogleアカウントです。メモの混在を防ぐため、元のアカウントで接続してください');
    if(profile.user.emailAddress)S.setItem('drive_hint',profile.user.emailAddress);
-   S.removeItem('drive_signed_out');token=bearer;expires=Date.now()+Number(response.expires_in)*1000;S.setItem('drive_account',account);S.setItem('drive_bound_client',clientId);S.setItem('drive_client',clientId);error='';await refresh(true);notify();window.dispatchEvent(new Event('suminote-network'));void settingsSync();return profile.user.emailAddress;
+   S.removeItem('drive_signed_out');token=bearer;expires=Date.now()+Number(response.expires_in)*1000;S.setItem('drive_account',account);S.setItem('drive_bound_client',clientId);S.setItem('drive_client',clientId);error='';
+   fileGranted=google.accounts.oauth2.hasGrantedAllScopes(response,fileScope);
+   destination=await readDestination();
+   if(destination){
+    if(!fileGranted)throw Error('移行先へのアクセス許可が必要です');
+    await verifyFolder(destination);
+   }
+   await refresh(true);notify();window.dispatchEvent(new Event('suminote-network'));void settingsSync();return profile.user.emailAddress;
   }catch(e){token='';expires=0;error=e.message;notify();throw e;}
  }
  function disconnect(){S.setItem('drive_signed_out','1');S.removeItem('drive_hint');token='';expires=0;error='';notify();}
  async function assetRow(id){await refresh();return [...meta.values()].filter(r=>!r.trashed&&r.appProperties?.type==='asset'&&r.appProperties.key===id).sort((a,b)=>a.id.localeCompare(b.id))[0];}
- async function asset(id,signal){const row=await assetRow(id);if(!row)throw fail('添付がDriveにありません。元の端末の同期を完了してください',404);return (await api(API+'files/'+row.id+'?alt=media',{signal})).blob();}
+ async function asset(id,signal){const row=await assetRow(id);if(!row)throw fail('添付がDriveにありません。元の端末の同期を完了してください',404);return (await api(API+'files/'+(row.driveId||row.id)+'?alt=media',{signal})).blob();}
  async function uploadAsset(url,options){
-  const id=url.searchParams.get('id'),method=options.method||'GET',part=Number(url.searchParams.get('part')),key='upload:'+id;
+  const id=url.searchParams.get('id'),method=options.method||'GET',part=Number(url.searchParams.get('part')),key='upload:'+(destination?destination+':':'')+id;
   const input=typeof options.body==='string'?JSON.parse(options.body):null;
   if(method==='GET')return new Response(await asset(id,options.signal));
+  if(migrating)throw fail('移行中です。完了後に同期してください',409);
   if(input?.action==='start'){
    const existing=await assetRow(id);let state=await read('kv',key);
    if(existing&&Number(existing.size)===input.size)state={id:key,done:true,fileId:existing.id,size:input.size};
    if(!state||state.size!==input.size||(!state.done&&Date.now()-state.created>5*86400000)){
-    const metadata={name:'asset-'+id,parents:['appDataFolder'],appProperties:{app:'ttn2',type:'asset',key:id},mimeType:input.type||'application/octet-stream'};
+    const metadata={name:'asset-'+id,parents:[destination||'appDataFolder'],appProperties:{app:'ttn2',type:'asset',key:id},mimeType:input.type||'application/octet-stream'};
     const response=await api(UPLOAD+'files?uploadType=resumable&fields='+encodeURIComponent(fields),{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':metadata.mimeType,'X-Upload-Content-Length':String(input.size)},body:JSON.stringify(metadata),signal:options.signal});
     const session=response.headers.get('Location');if(!session||new URL(session).origin!=='https://www.googleapis.com')throw fail('Driveアップロード先を確認できません');
     state={id:key,session,size:input.size,type:metadata.mimeType,created:Date.now(),offset:0,done:false};
@@ -260,7 +272,111 @@
   if(url.origin!==location.origin||!url.pathname.startsWith('/api/'))return rawFetch(input,options);
   try{return await route(url,options);}catch(e){if(e.name==='AbortError')throw e;error=e.message;notify();return Response.json({error:e.message},{status:e.status||500});}
  };
- window.TTDrive={localRequest,
+ const fileScope='https://www.googleapis.com/auth/drive.file';
+ let destination='',fileGranted=false,migrating=false;
+ const folderType='application/vnd.google-apps.folder';
+ const checkFields=fields+',name,mimeType,md5Checksum,sha256Checksum,parents';
+ function sameFile(a,b){
+  const key=a.sha256Checksum?'sha256Checksum':'md5Checksum';
+  return !!a[key]&&a[key]===b[key]&&a.size===b.size&&a.description===b.description&&
+   Object.entries(a.appProperties).every(([k,v])=>b.appProperties?.[k]===v);
+ }
+ async function inventory(parent,marker=false){
+  const hidden=parent==='appDataFolder',rows=[];
+  let pageToken;
+  do{
+   const q="trashed = false and "+(hidden?'':"'"+parent+"' in parents and ")+
+    "appProperties has { key='app' and value='"+(marker?'ttn2-location':'ttn2')+"' }";
+   const r=await json(query('files',{spaces:hidden?'appDataFolder':'drive',q,pageSize:'1000',fields:'nextPageToken,incompleteSearch,files('+checkFields+')',...(pageToken?{pageToken}:{})}));
+   if(r.incompleteSearch)throw Error('Driveの一覧を取得しきれませんでした');
+   rows.push(...(r.files||[]));pageToken=r.nextPageToken;
+  }while(pageToken);
+  return rows;
+ }
+ async function readDestination(){
+  const locations=new Set((await inventory('appDataFolder',true)).map(r=>r.appProperties.folder));
+  if(locations.size>1)throw Error('保存先が複数登録されています。同期を停止しました');
+  return [...locations][0]||'';
+ }
+ async function verifyFolder(id){
+  if(!/^[\w-]+$/.test(id))throw Error('保存先IDが不正です');
+  const f=await json(query('files/'+id,{fields:'name,mimeType,trashed,ownedByMe,shared,capabilities(canAddChildren)'}));
+  if(f.name!=='TT_Notes_2'||f.mimeType!==folderType||f.trashed||!f.ownedByMe||f.shared||!f.capabilities?.canAddChildren)
+   throw Error('自分が所有する非共有の TT_Notes_2 フォルダを指定してください');
+ }
+ function alias(row){
+  const original=row.appProperties?.sourceId;
+  return original?{...row,id:original,driveId:row.id,createdTime:row.appProperties.sourceTime||row.createdTime}:row;
+ }
+ async function pickFolder(key){
+  if(!fileGranted)throw Error('Googleで再接続し、ファイルへのアクセスを許可してください');
+  if(!window.gapi)await new Promise((ok,no)=>{
+   const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=ok;s.onerror=()=>no(Error('Google Pickerを読み込めません'));document.head.append(s);
+  });
+  await new Promise((ok,no)=>gapi.load('picker',{callback:ok,onerror:()=>no(Error('Pickerを利用できません'))}));
+  const p=google.picker;
+  return new Promise((ok,no)=>{
+   const view=new p.DocsView(p.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(folderType);
+   const picker=new p.PickerBuilder().setAppId(S.getItem('drive_client').split('-')[0]).setDeveloperKey(key)
+    .setOAuthToken(token).addView(view).setTitle('TT_Application 内の TT_Notes_2 を選択')
+    .setCallback(r=>{if(r.action===p.Action.PICKED)ok(r.docs[0].id);else if(r.action===p.Action.CANCEL)ok('');else if(r.action==='error')no(Error('Pickerの設定を確認してください'))}).build();
+   picker.setVisible(true);
+  });
+ }
+ async function copyRevision(src,parent){
+  const mime=src.mimeType||'application/octet-stream';
+  const metadata={name:src.name,mimeType:mime,description:src.description,parents:[parent],
+   appProperties:{...src.appProperties,sourceId:src.id,sourceTime:src.createdTime}};
+  const start=await api(UPLOAD+'files?uploadType=resumable&fields='+encodeURIComponent(checkFields),{
+   method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':mime,'X-Upload-Content-Length':src.size},body:JSON.stringify(metadata)});
+  const session=start.headers.get('Location');
+  if(!session||new URL(session).origin!=='https://www.googleapis.com')throw Error('アップロード先が不正です');
+  const size=Number(src.size),chunk=8388608;
+  for(let i=0;i<size||!i;i+=chunk){
+   const end=Math.min(i+chunk,size);
+   const body=await (await api(API+'files/'+src.id+'?alt=media',{headers:size>chunk?{Range:'bytes='+i+'-'+(end-1)}:{}})).blob();
+   if(body.size!==end-i)throw Error('読込サイズが一致しません');
+   const r=await api(session,{method:'PUT',headers:{'Content-Type':mime,...(size?{'Content-Range':'bytes '+i+'-'+(end-1)+'/'+size}:{})},body},[308]);
+   if(end===size){
+    if(!r.ok||!sameFile(src,await r.json()))throw Error('コピーの照合に失敗しました');
+    return;
+   }
+   if(r.status!==308||r.headers.get('Range')!=='bytes=0-'+(end-1))throw Error('分割転送を再試行してください');
+  }
+ }
+ async function migrate(id,report){
+  if(!connected()||!fileGranted||migrating)throw Error('接続と移行状態を確認してください');
+  migrating=true;
+  try{
+   await verifyFolder(id);
+   const current=await readDestination();
+   if(current&&current!==id)throw Error('既に別の保存先があります');
+   const sources=await inventory('appDataFolder');
+   const index=async()=>new Map((await inventory(id)).map(r=>[r.appProperties.sourceId,r]));
+   const copies=await index();
+   let count=0;
+   for(const src of sources){
+    report('コピー・照合 '+count+' / '+sources.length);
+    if(!copies.has(src.id))await copyRevision(src,id);
+    else if(!sameFile(src,copies.get(src.id)))throw Error('既存コピーと元データが一致しません');
+    count++;
+   }
+   const verified=await index(),finalRows=await inventory('appDataFolder');
+   if(finalRows.length!==sources.length||!finalRows.every(src=>sameFile(src,verified.get(src.id)||{})))
+    throw Error('移行中に変更がありました。再実行してください');
+   await verifyFolder(id);
+   if(!current){
+    if(await readDestination())throw Error('他の端末で保存先が変更されました。再接続してください');
+    await json(query('files',{fields:'id'}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+     name:'ttn2-location.json',parents:['appDataFolder'],appProperties:{app:'ttn2-location',folder:id}})});
+   }
+   destination=id;
+   if(refreshing)await refreshing;
+   await write('kv',{id:'cursor',value:null});await refresh(true);
+   report(count+'件の照合完了。保存先を切り替えました。元データは保持しています。');
+  }finally{migrating=false}
+ }
+ window.TTDrive={localRequest,migrate,pickFolder,storageFolder:()=>destination,
   async base(id,revision){
    if(!revision||String(revision).includes('|'))return;
    await ready();

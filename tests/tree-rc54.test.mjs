@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+globalThis.window=globalThis;
+await import('../start.js');
+const rows=[{id:'a'},{id:'b',parentId:'a'},{id:'c',parentId:'b'}];
+assert.deepEqual(TTStart.levelsFor(rows,''),['']);
+assert.deepEqual(TTStart.levelsFor(rows,'c'),['','a','b','c']);
+rows[1].parentId='';
+assert.deepEqual(TTStart.levelsFor(rows,'c'),['','b','c']);
+rows[1].parentId='c';
+assert.deepEqual(TTStart.levelsFor(rows,'c'),['','b','c']);
