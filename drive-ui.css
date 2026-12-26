@@ -114,3 +114,8 @@
  #input-dock #phone-objects span{display:none}
  #input-dock #phone-objects{min-width:32px}
 }
+.tt-drive-dialog [data-target],.tt-drive-dialog [data-picker-key]{display:block;box-sizing:border-box;width:100%;margin:6px 0 12px;padding:9px;border-radius:7px;border:1px solid #bcced9;font-size:16px}
+.tt-drive-dialog [data-result]:not(:empty){background:#e7f3fc;color:#17486c;padding:10px;border-radius:7px;overflow-wrap:anywhere;scroll-margin:12px}
+.tt-drive-dialog [data-result].migration-error{background:#fff1df;color:#852e08}
+.tt-drive-dialog [data-migrate]{background:#213a55;color:white}
+.tt-drive-dialog [data-stop-picker][hidden]{display:none}

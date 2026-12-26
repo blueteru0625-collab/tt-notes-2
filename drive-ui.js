@@ -1,5 +1,5 @@
 (()=>{
- async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc54');return window.TTMigration}
+ async function migration(){if(!window.TTMigration)await import('./migration.js?v=rc55');return window.TTMigration}
  const D=window.TTDrive,S=window.TTStorage;
  const button=document.createElement('button');button.type='button';button.className='outline-btn tt-drive-open';button.textContent='Drive設定';button.title='Google Drive接続・移行・バックアップ';
  let startButton,summary,manual;
@@ -33,8 +33,8 @@
  <p>全端末の同期を済ませ、他端末のアプリを閉じてください。更新履歴・削除済みの履歴・添付・予定表も通常のDriveに複製します。元データは残り、追加容量が必要です。移行先を共有したり、中のファイルを変更しないでください。</p>
  <label>移行先のフォルダURL<input type="url" data-target placeholder="TT_Application 内の TT_Notes_2"></label>
  <label>Google Picker 用ブラウザAPIキー（初回の選択用）<input type="password" autocomplete="off" data-picker-key></label>
- <button type="button" data-migrate>保存先を確認して移行</button>
- <p role="status" data-result></p></details>
+ <p role="status" data-result></p><button type="button" data-migrate>保存先を確認して移行</button>
+ <button type="button" data-stop-picker hidden>選択を中止</button></details>
  <p data-settings hidden>共有設定を受信しました。入力を完了して再読み込みすると反映されます。</p></section>
  <section><h3>旧TT_Notesからの移行</h3><p>旧TT_Notesで移行用バックアップを書き出し、すべての分割ZIPを一度に選択してください。初回の空の状態で取り込めます。</p>
  <p><a href="./導入手順.md" target="_blank" rel="noopener">導入・移行手順</a> · <a href="./export-legacy.js" download>旧アプリ用の書き出しコード</a></p>
@@ -43,7 +43,7 @@
  <section><h3>全データのバックアップ</h3><p>メモ・フォルダ・図・録音・設定を分割ZIPで書き出します。APIキーとログイン情報は含みません。</p>
  <button type="button" data-export>完全バックアップを書き出す</button><p data-export-state role="status"></p><div data-downloads></div></section>
  <section><h3>同時編集の確認</h3><p>異なる内容が同時に届いた場合、両方を保持します。「両方残す」で保存版を別メモに分けられます。</p><button type="button" data-conflicts>競合を確認</button><div data-conflict-list></div></section>
- <footer>コード版：TT_Notes_2 RC4 · 元のTT_Notesは変更されません。</footer>`;
+ <footer>コード版：TT_Notes_2 RC55 · 元のTT_Notesは変更されません。</footer>`;
  document.body.append(dialog);const q=s=>dialog.querySelector(s),state=q('[data-state]');const field=q('[data-client]');field.value=D.state().clientId;
  const copy=document.createElement('button');copy.type='button';copy.textContent='他端末用にIDをコピー';
  copy.onclick=async()=>{try{if(!field.value.trim())return;await navigator.clipboard.writeText(field.value.trim());copy.textContent='コピーしました';setTimeout(()=>copy.textContent='他端末用にIDをコピー',2500);}catch{field.focus();field.select();}};
@@ -51,28 +51,52 @@
  field.addEventListener('paste',e=>{const ids=e.clipboardData?.getData('text').match(/[0-9]+-[\w-]+\.apps\.googleusercontent\.com/g);if(ids?.length===1){e.preventDefault();field.value=ids[0];}});
  button.onclick=()=>{paint();dialog.showModal();};q('[data-close]').onclick=()=>dialog.close();
  const migrate=q('[data-migrate]'),result=q('[data-result]');
+ const stop=q('[data-stop-picker]');
+ function targetId(text){
+  try{
+   const url=new URL(text.trim());
+   if(url.origin!=='https://drive.google.com')return '';
+   const id=url.pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)\/?$/)?.[1]||(url.pathname==='/open'?url.searchParams.get('id'):'');
+   return /^[\w-]+$/.test(id||'')?id:'';
+  }catch{return ''}
+ }
  migrate.onclick=async()=>{
   migrate.disabled=true;
-  const report=text=>result.textContent=text;
+  const report=text=>{
+   result.textContent=text;
+   result.scrollIntoView({block:'nearest'});
+  };
+  const controller=new AbortController();
+  stop.onclick=()=>controller.abort();
+  result.classList.remove('migration-error');
+  report('入力内容を確認中…');
   try{
-   if(!D.connected())throw Error('Googleで接続してください');
-   const target=D.storageFolder()||q('[data-target]').value.trim().match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)(?:[/?#].*)?$/)?.[1];
+   if(!D.connected())throw Error('未接続または接続期限切れです。上の「Googleで接続」を押してから再実行してください');
+   const target=D.storageFolder()||targetId(q('[data-target]').value);
    if(!target)throw Error('保存先のGoogle DriveフォルダURLを入力してください');
    if(!D.storageFolder()){
     const key=q('[data-picker-key]').value.trim();
     if(!key)throw Error('Google Picker APIを有効にし、ブラウザ用APIキーを入力してください');
     q('[data-picker-key]').value='';
-    dialog.close();
     let picked;
-    try{picked=await D.pickFolder(key)}finally{if(!dialog.open)dialog.showModal()}
+    stop.hidden=false;
+    try{
+     picked=await D.pickFolder(key,report,controller.signal,()=>{
+      dialog.close();dialog.show();
+     });
+    }finally{
+     stop.hidden=true;
+     if(dialog.open)dialog.close();
+     dialog.showModal();
+    }
     if(!picked)return report('選択を中止しました');
     if(target!==picked)throw Error('指定URLと選択先が異なります。移行を中止しました');
    }
-   if(!confirm('TT_Notes_2 に全履歴を複製し、照合後に保存先を切り替えます。移行中は画面を開いたままにしてください。'))return;
+   if(!confirm('TT_Notes_2 に全履歴を複製し、照合後に保存先を切り替えます。移行中は画面を開いたままにしてください。'))return report('移行を中止しました');
    report('保存先を確認中…');
    await D.migrate(target,report);paint();
-  }catch(e){report(e.message+' ／ 再実行時は照合済みのファイルをスキップします。')}
-  finally{migrate.disabled=false}
+  }catch(e){result.classList.add('migration-error');report(e.message)}
+  finally{migrate.disabled=false;stop.onclick=null}
  };
  function paint(){q('[data-storage]').textContent=!D.connected()?'接続後に保存先を確認できます':D.storageFolder()?'保存先　Google Drive ／ TT_Notes_2':'保存先　Driveの非表示のアプリ専用領域';const s=D.state();button.textContent=s.conflicts.length?'Drive · 確認 '+s.conflicts.length:s.connected?'Drive接続中':'Drive設定';button.classList.toggle('tt-drive-connected',s.connected);if(startButton){startButton.textContent=button.textContent;startButton.classList.toggle('tt-drive-connected',s.connected);}syncLabel();state.textContent=s.error||(s.connected?'Google Driveに接続中です。':'未接続 · 端末への保存は利用できます。');q('[data-settings]').hidden=!s.settingsReceived;}
  async function action(button,run){button.disabled=true;try{await run();}catch(e){state.textContent=e.message;}finally{button.disabled=false;}}

@@ -130,7 +130,7 @@
  function calendarPublish(value,options={}){
   const run=async()=>{
    const slot=options.slot==='delta'?'delta':'current',remote=await calendarLatest('',true,slot);
-   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc54');
+   const {calendarPublishDecision}=await import('./calendar-sync.mjs?v=rc55');
    const decision=calendarPublishDecision(value,remote,options);
    if(decision!=='publish')return {...remote,stale:decision==='stale'};
    const row=await append(C.envelope('calendar',slot,value,calendarHeads(slot)));
@@ -308,20 +308,49 @@
   const original=row.appProperties?.sourceId;
   return original?{...row,id:original,driveId:row.id,createdTime:row.appProperties.sourceTime||row.createdTime}:row;
  }
- async function pickFolder(key){
-  if(!fileGranted)throw Error('Googleで再接続し、ファイルへのアクセスを許可してください');
-  if(!window.gapi)await new Promise((ok,no)=>{
-   const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=ok;s.onerror=()=>no(Error('Google Pickerを読み込めません'));document.head.append(s);
+ function pickerWait(stage,ms,signal,start){
+  return new Promise((resolve,reject)=>{
+   let done=false;
+   function finish(err,value){
+    if(done)return;
+    done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);
+    if(err)reject(err);else resolve(value);
+   }
+   const cancel=()=>finish(Error('フォルダ選択を中止しました'));
+   const timer=setTimeout(()=>finish(Error(stage+'がタイムアウトしました。通信環境とGoogle Picker APIの設定を確認してください')),ms);
+   if(signal?.aborted)return cancel();
+   signal?.addEventListener('abort',cancel,{once:true});
+   try{start(value=>finish(null,value),()=>finish(Error(stage+'に失敗しました。Google Picker APIとキーの制限を確認してください')))}
+   catch{finish(Error(stage+'を開始できません。再読み込みしてやり直してください'))}
   });
-  await new Promise((ok,no)=>gapi.load('picker',{callback:ok,onerror:()=>no(Error('Pickerを利用できません'))}));
+ }
+ async function pickFolder(key,report=()=>{},signal,beforeShow=()=>{}){
+  if(!connected()||!fileGranted)throw Error('「Googleで接続」から再接続し、ファイルへのアクセスを許可してください');
+  if(!window.gapi?.load){
+   report('1/3　Googleの読み込み中…');
+   await pickerWait('Googleの読み込み',15000,signal,(ok,no)=>{
+    const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=ok;s.onerror=no;document.head.append(s);
+   });
+  }
+  report('2/3　フォルダ選択画面を準備中…');
+  await pickerWait('Google Pickerの読み込み',15000,signal,(ok,no)=>window.gapi.load('picker',{callback:ok,onerror:no,timeout:14000,ontimeout:no}));
+  if(signal?.aborted)throw Error('選択を中止しました');
+  report('3/3　Googleで TT_Notes_2 を選択してください');
   const p=google.picker;
-  return new Promise((ok,no)=>{
-   const view=new p.DocsView(p.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(folderType);
-   const picker=new p.PickerBuilder().setAppId(S.getItem('drive_client').split('-')[0]).setDeveloperKey(key)
-    .setOAuthToken(token).addView(view).setTitle('TT_Application 内の TT_Notes_2 を選択')
-    .setCallback(r=>{if(r.action===p.Action.PICKED)ok(r.docs[0].id);else if(r.action===p.Action.CANCEL)ok('');else if(r.action==='error')no(Error('Pickerの設定を確認してください'))}).build();
-   picker.setVisible(true);
-  });
+  let picker;
+  try{
+   return await pickerWait('フォルダ選択',120000,signal,(ok,no)=>{
+    const view=new p.DocsView(p.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(folderType);
+    picker=new p.PickerBuilder().setAppId(S.getItem('drive_client').split('-')[0]).setDeveloperKey(key)
+     .setOAuthToken(token).addView(view).setTitle('TT_Application 内の TT_Notes_2 を選択')
+     .setCallback(r=>{
+      if(r.action===p.Action.PICKED){if(r.docs?.[0]?.id)ok(r.docs[0].id);else no()}
+      else if(r.action===p.Action.CANCEL)ok('');
+      else if(r.action==='error'||r.error)no();
+     }).build();
+    beforeShow();picker.setVisible(true);
+   });
+  }finally{try{picker?.setVisible(false);picker?.dispose?.()}catch{}}
  }
  async function copyRevision(src,parent){
   const mime=src.mimeType||'application/octet-stream';
